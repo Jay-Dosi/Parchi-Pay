@@ -20,7 +20,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     port: Number(env.PORT || 8080),
     dataDir: resolve(env.DATA_DIR || './data'),
     logLevel: env.LOG_LEVEL || 'info',
-    publicBaseUrl: env.PUBLIC_BASE_URL || 'http://localhost:8080',
+    publicBaseUrl: env.PUBLIC_BASE_URL || env.RENDER_EXTERNAL_URL || 'http://localhost:8080',
     demoRoutesEnabled: (env.DEMO_ROUTES_ENABLED ?? 'true').toLowerCase() === 'true',
     llmAssistEnabled: (env.LLM_ASSIST_ENABLED ?? 'false').toLowerCase() === 'true',
     anthropicApiKey: env.ANTHROPIC_API_KEY || '',

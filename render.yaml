@@ -1,0 +1,29 @@
+services:
+  - type: web
+    name: parchi-pay
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: TZ
+        value: Asia/Kolkata
+      - key: PORT
+        value: "8080"
+      - key: DATA_DIR
+        value: /data
+      - key: LOG_LEVEL
+        value: info
+      - key: DEMO_ROUTES_ENABLED
+        value: "true"
+      - key: LLM_ASSIST_ENABLED
+        value: "false"
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: LLM_MODEL
+        value: claude-haiku-5-5
+      - key: LLM_TIMEOUT_MS
+        value: "4000"
