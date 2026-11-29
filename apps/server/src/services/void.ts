@@ -1,13 +1,17 @@
-import type Database from 'better-sqlite3';
 import { ulid } from 'ulid';
 import { reverseLedgerEntries, type LedgerEntry, type Settlement } from '@parchi/core';
 import { getIstDate } from '../config.js';
+import type { DbAdapter } from '../db.js';
 import { ApiError } from './errors.js';
 import { getSettlementById } from './store.js';
 
-export function voidSettlement(db: Database.Database, settlementId: string, reason: string): Settlement {
-  const tx = db.transaction((): Settlement => {
-    const existing = getSettlementById(db, settlementId);
+export async function voidSettlement(
+  db: DbAdapter,
+  settlementId: string,
+  reason: string,
+): Promise<Settlement> {
+  return db.transaction(async (tx): Promise<Settlement> => {
+    const existing = await getSettlementById(tx, settlementId);
     if (!existing) {
       throw new ApiError(404, 'settlement_not_found', `Settlement ${settlementId} not found`);
     }
@@ -19,9 +23,7 @@ export function voidSettlement(db: Database.Database, settlementId: string, reas
     const voidAt = now.toISOString();
     const mandiDate = getIstDate(now);
 
-    const existingRows = db
-      .prepare('SELECT id, at, mandi_date, settlement_id, book, account, dr, cr, memo FROM ledger_entries WHERE settlement_id = ?')
-      .all(settlementId) as Array<{
+    const existingRows = await tx.all<{
       id: string;
       at: string;
       mandi_date: string;
@@ -31,7 +33,10 @@ export function voidSettlement(db: Database.Database, settlementId: string, reas
       dr: number;
       cr: number;
       memo: string;
-    }>;
+    }>(
+      'SELECT id, at, mandi_date, settlement_id, book, account, dr, cr, memo FROM ledger_entries WHERE settlement_id = ?',
+      [settlementId],
+    );
 
     const mapped: LedgerEntry[] = existingRows.map((r) => ({
       id: r.id,
@@ -46,25 +51,23 @@ export function voidSettlement(db: Database.Database, settlementId: string, reas
     }));
 
     const reversals = reverseLedgerEntries(mapped, voidAt, mandiDate, reason, () => ulid());
-    const insertLedger = db.prepare(
-      'INSERT INTO ledger_entries (id, at, mandi_date, settlement_id, book, account, dr, cr, memo) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-    );
     for (const r of reversals) {
-      insertLedger.run(r.id, r.at, r.mandiDate, r.settlementId, r.book, r.account, r.dr, r.cr, r.memo);
+      await tx.run(
+        'INSERT INTO ledger_entries (id, at, mandi_date, settlement_id, book, account, dr, cr, memo) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        [r.id, r.at, r.mandiDate, r.settlementId, r.book, r.account, r.dr, r.cr, r.memo],
+      );
     }
 
     existing.status = 'void';
     existing.voidReason = reason;
 
-    db.prepare('UPDATE settlements SET status = ?, void_reason = ?, json = ? WHERE id = ?').run(
+    await tx.run('UPDATE settlements SET status = ?, void_reason = ?, json = ? WHERE id = ?', [
       'void',
       reason,
       JSON.stringify(existing),
       settlementId,
-    );
+    ]);
 
     return existing;
   });
-
-  return tx();
 }

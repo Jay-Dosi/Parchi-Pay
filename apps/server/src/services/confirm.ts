@@ -1,4 +1,3 @@
-import type Database from 'better-sqlite3';
 import { ulid } from 'ulid';
 import {
   computeSettlement,
@@ -8,6 +7,7 @@ import {
   type Settlement,
 } from '@parchi/core';
 import { formatSlipDateCode, getIstDate } from '../config.js';
+import type { DbAdapter } from '../db.js';
 import { ApiError } from './errors.js';
 import { getActiveRateCard, getFarmerById, getSettings } from './store.js';
 import { computeVerifyCode } from './verifyCode.js';
@@ -28,9 +28,12 @@ export interface ConfirmSettlementInput {
   mandiDateOverride?: string;
 }
 
-export function confirmSettlement(db: Database.Database, input: ConfirmSettlementInput): Settlement {
-  const tx = db.transaction((): Settlement => {
-    const farmer = getFarmerById(db, input.farmerId);
+export async function confirmSettlement(
+  db: DbAdapter,
+  input: ConfirmSettlementInput,
+): Promise<Settlement> {
+  return db.transaction(async (tx): Promise<Settlement> => {
+    const farmer = await getFarmerById(tx, input.farmerId);
     if (!farmer) {
       throw new ApiError(404, 'farmer_not_found', `Farmer ${input.farmerId} not found`);
     }
@@ -38,27 +41,25 @@ export function confirmSettlement(db: Database.Database, input: ConfirmSettlemen
     const now = new Date();
     const createdAt = now.toISOString();
     const mandiDate = input.mandiDateOverride ?? getIstDate(now);
-    const settings = getSettings(db);
-    const rateCard = getActiveRateCard(db, mandiDate);
+    const settings = await getSettings(tx);
+    const rateCard = await getActiveRateCard(tx, mandiDate);
 
-    // Check supersedes target if specified
     if (input.supersedes) {
-      const oldRow = db
-        .prepare('SELECT id, superseded_by FROM settlements WHERE id = ?')
-        .get(input.supersedes) as { id: string; superseded_by: string | null } | undefined;
+      const oldRow = await tx.get<{ id: string; superseded_by: string | null }>(
+        'SELECT id, superseded_by FROM settlements WHERE id = ?',
+        [input.supersedes],
+      );
       if (!oldRow) {
         throw new ApiError(404, 'supersedes_not_found', `Settlement ${input.supersedes} not found`);
       }
     }
 
-    // Increment gapless slip counter inside the same transaction
-    const counterRow = db
-      .prepare(
-        'INSERT INTO slip_counters (mandi_date, last) VALUES (?, 1) ON CONFLICT(mandi_date) DO UPDATE SET last = last + 1 RETURNING last',
-      )
-      .get(mandiDate) as { last: number };
+    const counterRow = await tx.get<{ last: number }>(
+      'INSERT INTO slip_counters (mandi_date, last) VALUES (?, 1) ON CONFLICT(mandi_date) DO UPDATE SET last = last + 1 RETURNING last',
+      [mandiDate],
+    );
 
-    const slipNo = `PP-${formatSlipDateCode(mandiDate)}-${String(counterRow.last).padStart(3, '0')}`;
+    const slipNo = `PP-${formatSlipDateCode(mandiDate)}-${String(counterRow!.last).padStart(3, '0')}`;
     const settlementId = ulid();
 
     const settlementInputs = {
@@ -97,10 +98,15 @@ export function confirmSettlement(db: Database.Database, input: ConfirmSettlemen
     }
 
     if (baseSettlement.lines.payable !== input.expectedPayablePaise) {
-      throw new ApiError(409, 'payable_mismatch', 'Server computed payable differs from client expectedPayablePaise', {
-        expectedPayablePaise: input.expectedPayablePaise,
-        computedPayablePaise: baseSettlement.lines.payable,
-      });
+      throw new ApiError(
+        409,
+        'payable_mismatch',
+        'Server computed payable differs from client expectedPayablePaise',
+        {
+          expectedPayablePaise: input.expectedPayablePaise,
+          computedPayablePaise: baseSettlement.lines.payable,
+        },
+      );
     }
 
     let computed = baseSettlement;
@@ -152,74 +158,72 @@ export function confirmSettlement(db: Database.Database, input: ConfirmSettlemen
 
     computed.verifyCode = computeVerifyCode(computed);
 
-    db.prepare(
+    await tx.run(
       `INSERT INTO settlements (
         id, slip_no, mandi_date, farmer_id, commodity, status, grams, bhav, gross, payable,
         json, verify_code, supersedes, superseded_by, void_reason, created_at
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?)`,
-    ).run(
-      computed.id,
-      computed.slipNo,
-      computed.mandiDate,
-      computed.farmerId,
-      computed.commodity,
-      computed.status,
-      computed.inputs.grams,
-      computed.inputs.bhavPaisePerQuintal,
-      computed.lines.gross,
-      computed.lines.payable,
-      JSON.stringify(computed),
-      computed.verifyCode,
-      computed.supersedes ?? null,
-      computed.createdAt,
+      [
+        computed.id,
+        computed.slipNo,
+        computed.mandiDate,
+        computed.farmerId,
+        computed.commodity,
+        computed.status,
+        computed.inputs.grams,
+        computed.inputs.bhavPaisePerQuintal,
+        computed.lines.gross,
+        computed.lines.payable,
+        JSON.stringify(computed),
+        computed.verifyCode,
+        computed.supersedes ?? null,
+        computed.createdAt,
+      ],
     );
 
-    const insertChunk = db.prepare(
-      'INSERT INTO payout_chunks (id, settlement_id, seq, amount, channel, status, paid_at, utr, upi_link) VALUES (?, ?, ?, ?, ?, ?, NULL, NULL, ?)',
-    );
     for (const chunk of computed.payout.chunks) {
-      insertChunk.run(
-        chunk.id,
-        computed.id,
-        chunk.seq,
-        chunk.amountPaise,
-        chunk.channel,
-        chunk.status,
-        chunk.upiLink ?? null,
+      await tx.run(
+        'INSERT INTO payout_chunks (id, settlement_id, seq, amount, channel, status, paid_at, utr, upi_link) VALUES (?, ?, ?, ?, ?, ?, NULL, NULL, ?)',
+        [
+          chunk.id,
+          computed.id,
+          chunk.seq,
+          chunk.amountPaise,
+          chunk.channel,
+          chunk.status,
+          chunk.upiLink ?? null,
+        ],
       );
     }
 
     const ledgerEntries = postLedger(computed, () => ulid());
-    const insertLedger = db.prepare(
-      'INSERT INTO ledger_entries (id, at, mandi_date, settlement_id, book, account, dr, cr, memo) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-    );
     for (const le of ledgerEntries) {
-      insertLedger.run(le.id, le.at, le.mandiDate, le.settlementId, le.book, le.account, le.dr, le.cr, le.memo);
+      await tx.run(
+        'INSERT INTO ledger_entries (id, at, mandi_date, settlement_id, book, account, dr, cr, memo) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        [le.id, le.at, le.mandiDate, le.settlementId, le.book, le.account, le.dr, le.cr, le.memo],
+      );
     }
 
     if (input.rawUtterance.trim()) {
-      db.prepare('INSERT INTO utterances (id, at, mandi_date, text, settlement_id) VALUES (?, ?, ?, ?, ?)').run(
-        ulid(),
-        createdAt,
-        mandiDate,
-        input.rawUtterance.trim(),
-        computed.id,
+      await tx.run(
+        'INSERT INTO utterances (id, at, mandi_date, text, settlement_id) VALUES (?, ?, ?, ?, ?)',
+        [ulid(), createdAt, mandiDate, input.rawUtterance.trim(), computed.id],
       );
     }
 
     if (input.supersedes) {
-      const prevRow = db.prepare('SELECT json FROM settlements WHERE id = ?').get(input.supersedes) as { json: string };
-      const prevJson = JSON.parse(prevRow.json) as Settlement;
+      const prevRow = await tx.get<{ json: string }>('SELECT json FROM settlements WHERE id = ?', [
+        input.supersedes,
+      ]);
+      const prevJson = JSON.parse(prevRow!.json) as Settlement;
       prevJson.supersededBy = computed.id;
-      db.prepare('UPDATE settlements SET superseded_by = ?, json = ? WHERE id = ?').run(
+      await tx.run('UPDATE settlements SET superseded_by = ?, json = ? WHERE id = ?', [
         computed.id,
         JSON.stringify(prevJson),
         input.supersedes,
-      );
+      ]);
     }
 
     return computed;
   });
-
-  return tx();
 }

@@ -1,20 +1,28 @@
-import type Database from 'better-sqlite3';
 import type { FastifyInstance } from 'fastify';
 import { formatINR, formatWeightEn, type Settlement } from '@parchi/core';
 import { getIstDate } from '../config.js';
 import { buildCsv } from '../csv.js';
-import { getFarmerById, getSettlementById } from '../services/store.js';
+import type { DbAdapter } from '../db.js';
+import { getFarmerById, getSettlementById, listFarmers } from '../services/store.js';
 
-export function registerReportRoutes(app: FastifyInstance, db: Database.Database): void {
+export function registerReportRoutes(app: FastifyInstance, db: DbAdapter): void {
   app.get('/api/report/day', async (req) => {
     const q = req.query as { date?: string };
     const date = q.date || getIstDate();
 
-    const rows = db
-      .prepare('SELECT id FROM settlements WHERE mandi_date = ? ORDER BY created_at ASC')
-      .all(date) as Array<{ id: string }>;
+    const rows = await db.all<{ id: string }>(
+      'SELECT id FROM settlements WHERE mandi_date = ? ORDER BY created_at ASC',
+      [date],
+    );
 
-    const settlements = rows.map((r) => getSettlementById(db, r.id)!);
+    const settlements: Settlement[] = [];
+    for (const r of rows) {
+      settlements.push((await getSettlementById(db, r.id))!);
+    }
+
+    const allFarmers = await listFarmers(db);
+    const farmerMap = new Map(allFarmers.map((f) => [f.id, f]));
+
     const confirmed = settlements.filter((s) => s.status === 'confirmed');
 
     let totalGrams = 0;
@@ -39,24 +47,17 @@ export function registerReportRoutes(app: FastifyInstance, db: Database.Database
       }
     }
 
-    const dayEntries = db
-      .prepare("SELECT account, SUM(dr) as dr, SUM(cr) as cr FROM ledger_entries WHERE book = 'day' AND mandi_date = ? GROUP BY account")
-      .all(date) as Array<{ account: string; dr: number; cr: number }>;
+    const dayEntries = await db.all<{ account: string; dr: number; cr: number }>(
+      "SELECT account, SUM(dr) as dr, SUM(cr) as cr FROM ledger_entries WHERE book = 'day' AND mandi_date = ? GROUP BY account",
+      [date],
+    );
 
     const dayBookSummary: Record<string, { dr: number; cr: number }> = {};
     for (const de of dayEntries) {
       dayBookSummary[de.account] = { dr: de.dr, cr: de.cr };
     }
 
-    const pendingChunks = db
-      .prepare(
-        `SELECT pc.id, pc.settlement_id, pc.seq, pc.amount, pc.channel, pc.upi_link, s.slip_no, s.farmer_id
-         FROM payout_chunks pc
-         JOIN settlements s ON s.id = pc.settlement_id
-         WHERE s.mandi_date = ? AND s.status = 'confirmed' AND pc.status = 'pending'
-         ORDER BY s.created_at ASC, pc.seq ASC`,
-      )
-      .all(date) as Array<{
+    const pendingChunks = await db.all<{
       id: string;
       settlement_id: string;
       seq: number;
@@ -65,17 +66,23 @@ export function registerReportRoutes(app: FastifyInstance, db: Database.Database
       upi_link: string | null;
       slip_no: string;
       farmer_id: string;
-    }>;
+    }>(
+      `SELECT pc.id, pc.settlement_id, pc.seq, pc.amount, pc.channel, pc.upi_link, s.slip_no, s.farmer_id
+       FROM payout_chunks pc
+       JOIN settlements s ON s.id = pc.settlement_id
+       WHERE s.mandi_date = ? AND s.status = 'confirmed' AND pc.status = 'pending'
+       ORDER BY s.created_at ASC, pc.seq ASC`,
+      [date],
+    );
 
-    const paidChunks = db
-      .prepare(
-        `SELECT pc.channel, SUM(pc.amount) as total
-         FROM payout_chunks pc
-         JOIN settlements s ON s.id = pc.settlement_id
-         WHERE s.mandi_date = ? AND s.status = 'confirmed' AND pc.status = 'paid'
-         GROUP BY pc.channel`,
-      )
-      .all(date) as Array<{ channel: string; total: number }>;
+    const paidChunks = await db.all<{ channel: string; total: number }>(
+      `SELECT pc.channel, SUM(pc.amount) as total
+       FROM payout_chunks pc
+       JOIN settlements s ON s.id = pc.settlement_id
+       WHERE s.mandi_date = ? AND s.status = 'confirmed' AND pc.status = 'paid'
+       GROUP BY pc.channel`,
+      [date],
+    );
 
     return {
       date,
@@ -96,7 +103,7 @@ export function registerReportRoutes(app: FastifyInstance, db: Database.Database
       },
       dayBookSummary,
       settlements: settlements.map((s) => {
-        const f = getFarmerById(db, s.farmerId);
+        const f = farmerMap.get(s.farmerId);
         return {
           ...s,
           farmerNameHi: f?.nameHi ?? '',
@@ -105,7 +112,7 @@ export function registerReportRoutes(app: FastifyInstance, db: Database.Database
         };
       }),
       pendingChunks: pendingChunks.map((c) => {
-        const f = getFarmerById(db, c.farmer_id);
+        const f = farmerMap.get(c.farmer_id);
         return {
           id: c.id,
           settlementId: c.settlement_id,
@@ -124,9 +131,10 @@ export function registerReportRoutes(app: FastifyInstance, db: Database.Database
     const q = req.query as { from?: string; to?: string };
     const from = q.from || getIstDate();
     const to = q.to || from;
-    const rows = db
-      .prepare('SELECT json, status FROM settlements WHERE mandi_date >= ? AND mandi_date <= ? ORDER BY created_at ASC')
-      .all(from, to) as Array<{ json: string; status: string }>;
+    const rows = await db.all<{ json: string; status: string }>(
+      'SELECT json, status FROM settlements WHERE mandi_date >= ? AND mandi_date <= ? ORDER BY created_at ASC',
+      [from, to],
+    );
 
     const headers = [
       'Slip No',
@@ -145,10 +153,11 @@ export function registerReportRoutes(app: FastifyInstance, db: Database.Database
       'Verify Code',
     ];
 
-    const dataRows = rows.map((r) => {
+    const dataRows = [];
+    for (const r of rows) {
       const s = JSON.parse(r.json) as Settlement;
-      const f = getFarmerById(db, s.farmerId);
-      return [
+      const f = await getFarmerById(db, s.farmerId);
+      dataRows.push([
         s.slipNo,
         s.mandiDate,
         r.status,
@@ -163,8 +172,8 @@ export function registerReportRoutes(app: FastifyInstance, db: Database.Database
         formatINR(s.lines.cashPaid, { showSymbol: false }),
         formatINR(s.lines.payable, { showSymbol: false }),
         s.verifyCode,
-      ];
-    });
+      ]);
+    }
 
     const csv = buildCsv(headers, dataRows);
     return reply
@@ -177,15 +186,7 @@ export function registerReportRoutes(app: FastifyInstance, db: Database.Database
     const q = req.query as { from?: string; to?: string };
     const from = q.from || getIstDate();
     const to = q.to || from;
-    const rows = db
-      .prepare(
-        `SELECT le.at, le.mandi_date, s.slip_no, le.book, le.account, le.dr, le.cr, le.memo
-         FROM ledger_entries le
-         LEFT JOIN settlements s ON s.id = le.settlement_id
-         WHERE le.mandi_date >= ? AND le.mandi_date <= ?
-         ORDER BY le.at ASC, le.rowid ASC`,
-      )
-      .all(from, to) as Array<{
+    const rows = await db.all<{
       at: string;
       mandi_date: string;
       slip_no: string | null;
@@ -194,7 +195,14 @@ export function registerReportRoutes(app: FastifyInstance, db: Database.Database
       dr: number;
       cr: number;
       memo: string;
-    }>;
+    }>(
+      `SELECT le.at, le.mandi_date, s.slip_no, le.book, le.account, le.dr, le.cr, le.memo
+       FROM ledger_entries le
+       LEFT JOIN settlements s ON s.id = le.settlement_id
+       WHERE le.mandi_date >= ? AND le.mandi_date <= ?
+       ORDER BY le.at ASC, le.rowid ASC`,
+      [from, to],
+    );
 
     const headers = ['Timestamp', 'Mandi Date', 'Slip No', 'Book', 'Account', 'Dr (Rs)', 'Cr (Rs)', 'Memo'];
     const dataRows = rows.map((r) => [
@@ -218,15 +226,16 @@ export function registerReportRoutes(app: FastifyInstance, db: Database.Database
   app.get('/api/utterances', async (req) => {
     const q = req.query as { date?: string };
     const date = q.date || getIstDate();
-    const rows = db
-      .prepare('SELECT id, at, mandi_date, text, settlement_id FROM utterances WHERE mandi_date = ? ORDER BY at DESC LIMIT 20')
-      .all(date) as Array<{
+    const rows = await db.all<{
       id: string;
       at: string;
       mandi_date: string;
       text: string;
       settlement_id: string | null;
-    }>;
+    }>(
+      'SELECT id, at, mandi_date, text, settlement_id FROM utterances WHERE mandi_date = ? ORDER BY at DESC LIMIT 20',
+      [date],
+    );
     return { date, utterances: rows };
   });
 }

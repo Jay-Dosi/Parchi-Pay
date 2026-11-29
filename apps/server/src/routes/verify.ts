@@ -1,9 +1,9 @@
-import type Database from 'better-sqlite3';
 import type { FastifyInstance } from 'fastify';
+import type { DbAdapter } from '../db.js';
 import { getSettlementById } from '../services/store.js';
 import { computeVerifyCode } from '../services/verifyCode.js';
 
-export function registerVerifyRoutes(app: FastifyInstance, db: Database.Database): void {
+export function registerVerifyRoutes(app: FastifyInstance, db: DbAdapter): void {
   app.get('/api/verify', async (req) => {
     const q = req.query as { slipNo?: string; code?: string };
     const slipNo = (q.slipNo || '').trim().toUpperCase();
@@ -13,15 +13,16 @@ export function registerVerifyRoutes(app: FastifyInstance, db: Database.Database
       return { valid: false, mismatch: 'missing_params' };
     }
 
-    const row = db
-      .prepare('SELECT id, verify_code FROM settlements WHERE UPPER(slip_no) = ?')
-      .get(slipNo) as { id: string; verify_code: string } | undefined;
+    const row = await db.get<{ id: string; verify_code: string }>(
+      'SELECT id, verify_code FROM settlements WHERE UPPER(slip_no) = ?',
+      [slipNo],
+    );
 
     if (!row) {
       return { valid: false, mismatch: 'slip_not_found' };
     }
 
-    const settlement = getSettlementById(db, row.id);
+    const settlement = await getSettlementById(db, row.id);
     if (!settlement) {
       return { valid: false, mismatch: 'slip_not_found' };
     }

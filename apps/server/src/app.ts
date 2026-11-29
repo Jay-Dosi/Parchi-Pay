@@ -1,11 +1,10 @@
 import compress from '@fastify/compress';
 import fastifyStatic from '@fastify/static';
-import type Database from 'better-sqlite3';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { loadConfig, type ServerConfig } from './config.js';
-import { openDatabase } from './db.js';
+import { openDatabase, type DbAdapter } from './db.js';
 import { runMigrations } from './migrations.js';
 import { registerAssistRoutes } from './routes/assist.js';
 import { registerBackupRoutes } from './routes/backup.js';
@@ -29,13 +28,18 @@ export interface BuildAppOptions {
 
 export async function buildApp(options: BuildAppOptions = {}): Promise<{
   app: FastifyInstance;
-  db: Database.Database;
+  db: DbAdapter;
   config: ServerConfig;
 }> {
   const config: ServerConfig = { ...loadConfig(), ...options.config };
-  const db = openDatabase(options.dbPath ?? config.dataDir);
-  runMigrations(db);
-  seedDatabaseIfEmpty(db);
+  const db = await openDatabase(
+    options.dbPath ?? config.dataDir,
+    config.tursoDatabaseUrl
+      ? { url: config.tursoDatabaseUrl, authToken: config.tursoAuthToken }
+      : undefined,
+  );
+  await runMigrations(db);
+  await seedDatabaseIfEmpty(db);
 
   const app = Fastify({
     logger: options.logger ?? {
@@ -44,7 +48,9 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<{
     },
   });
 
-  await app.register(compress, { global: true });
+  if (!config.isVercel) {
+    await app.register(compress, { global: true });
+  }
 
   app.setErrorHandler((err, _req, reply) => {
     if (err instanceof ApiError) {
@@ -77,7 +83,15 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<{
   registerAssistRoutes(app, config);
   registerDemoRoutes(app, db, config);
 
-  // Serve built web app when present
+  if (config.isVercel) {
+    app.setNotFoundHandler((req, reply) => {
+      return reply.code(404).send({
+        error: { code: 'not_found', message: `Route ${req.url} not found` },
+      });
+    });
+    return { app, db, config };
+  }
+
   const candidateDirs = [
     config.webDistDir,
     resolve(process.cwd(), 'web/dist'),

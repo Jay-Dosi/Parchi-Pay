@@ -1,7 +1,7 @@
-import type Database from 'better-sqlite3';
 import type { FastifyInstance } from 'fastify';
 import { computeSettlement, type DeductionOverrideInput } from '@parchi/core';
 import { getIstDate, type ServerConfig } from '../config.js';
+import type { DbAdapter } from '../db.js';
 import { seedDatabaseIfEmpty } from '../seed.js';
 import { updatePayoutChunk } from '../services/chunks.js';
 import { confirmSettlement } from '../services/confirm.js';
@@ -17,14 +17,14 @@ function dateDaysBeforeToday(daysAgo: number): string {
 
 export function registerDemoRoutes(
   app: FastifyInstance,
-  db: Database.Database,
+  db: DbAdapter,
   cfg: ServerConfig,
 ): void {
   app.post('/api/demo/reset', async () => {
     if (!cfg.demoRoutesEnabled) {
       throw new ApiError(404, 'not_found', 'Demo routes disabled');
     }
-    db.exec(`
+    await db.exec(`
       DELETE FROM utterances;
       DELETE FROM ledger_entries;
       DELETE FROM payout_chunks;
@@ -34,7 +34,7 @@ export function registerDemoRoutes(
       DELETE FROM farmers;
       DELETE FROM settings;
     `);
-    seedDatabaseIfEmpty(db);
+    await seedDatabaseIfEmpty(db);
     return { ok: true };
   });
 
@@ -43,8 +43,8 @@ export function registerDemoRoutes(
       throw new ApiError(404, 'not_found', 'Demo routes disabled');
     }
 
-    const settings = getSettings(db);
-    const rateCard = getActiveRateCard(db, getIstDate());
+    const settings = await getSettings(db);
+    const rateCard = await getActiveRateCard(db, getIstDate());
     const calcExpected = (inp: {
       farmerId: string;
       commodity: string;
@@ -56,8 +56,6 @@ export function registerDemoRoutes(
     }) => computeSettlement(inp, rateCard, settings.profile).lines.payable;
     const sampleDates = [120, 105, 90, 75, 60].map(dateDaysBeforeToday);
 
-    // 12 deterministic settled slips over five dates from two to four months ago:
-    // Includes Golden 1 (split UPI + partial paid chunk), Golden 2 (bardana), Golden 4 (carry-forward), and one void + reissue.
     const s1Input = {
       farmerId: 'f_01_ramlal_dep',
       commodity: 'soyabean',
@@ -66,18 +64,16 @@ export function registerDemoRoutes(
       cashAdvancesPaise: [400_000],
       overrides: {},
     };
-    const s1 = confirmSettlement(db, {
+    const s1 = await confirmSettlement(db, {
       ...s1Input,
       mandiDateOverride: sampleDates[0],
       rawUtterance: 'Ramlal ka soyabean 42 quintal 30 kilo, bhav 4,650, hamali 8 rupaye quintal, tulai 2, aadhat ek pratishat, chaar hazaar nagad diya.',
       expectedPayablePaise: calcExpected(s1Input),
     });
-    // Mark first UPI chunk paid (partial paid)
     if (s1.payout.chunks[0]) {
-      updatePayoutChunk(db, s1.id, s1.payout.chunks[0].id, { status: 'paid', utr: '633219847102' });
+      await updatePayoutChunk(db, s1.id, s1.payout.chunks[0].id, { status: 'paid', utr: '633219847102' });
     }
 
-    // Golden 2: bardana
     const s2Input = {
       farmerId: 'f_03_kailash_mhow',
       commodity: 'gehu',
@@ -87,17 +83,16 @@ export function registerDemoRoutes(
       cashAdvancesPaise: [] as number[],
       overrides: { bardana: { basis: 'per_bag' as const, rate: 1_800, source: 'voice' as const } },
     };
-    const s2 = confirmSettlement(db, {
+    const s2 = await confirmSettlement(db, {
       ...s2Input,
       mandiDateOverride: sampleDates[1],
       rawUtterance: 'Kailash ka gehu 18 quintal, bhav 2500, bardana 40 bori 18 rupaye bori',
       expectedPayablePaise: calcExpected(s2Input),
     });
     if (s2.payout.chunks[0]) {
-      updatePayoutChunk(db, s2.id, s2.payout.chunks[0].id, { status: 'paid', utr: '633219847205' });
+      await updatePayoutChunk(db, s2.id, s2.payout.chunks[0].id, { status: 'paid', utr: '633219847205' });
     }
 
-    // Golden 3: round-off up
     const s3Input = {
       farmerId: 'f_04_mohan_hatod',
       commodity: 'chana',
@@ -106,14 +101,13 @@ export function registerDemoRoutes(
       cashAdvancesPaise: [350_000],
       overrides: {},
     };
-    confirmSettlement(db, {
+    await confirmSettlement(db, {
       ...s3Input,
       mandiDateOverride: sampleDates[2],
       rawUtterance: 'Mohan ka chana 7 quintal 5 kilo, bhav 5400, saade teen hazaar nagad diya',
       expectedPayablePaise: calcExpected(s3Input),
     });
 
-    // Golden 4: carry-forward
     const s4Input = {
       farmerId: 'f_02_ramlal_san',
       commodity: 'soyabean',
@@ -122,14 +116,13 @@ export function registerDemoRoutes(
       cashAdvancesPaise: [500_000],
       overrides: {},
     };
-    confirmSettlement(db, {
+    await confirmSettlement(db, {
       ...s4Input,
       mandiDateOverride: sampleDates[3],
       rawUtterance: 'Ramlal Sanwer wale ka soyabean 1 quintal, bhav 4000, 5000 nagad diya',
       expectedPayablePaise: calcExpected(s4Input),
     });
 
-    // Void + Reissue pair (slips 5 & 6)
     const s5Input = {
       farmerId: 'f_05_suresh_gautam',
       commodity: 'makka',
@@ -138,13 +131,13 @@ export function registerDemoRoutes(
       cashAdvancesPaise: [100_000],
       overrides: {},
     };
-    const s5Wrong = confirmSettlement(db, {
+    const s5Wrong = await confirmSettlement(db, {
       ...s5Input,
       mandiDateOverride: sampleDates[4],
       rawUtterance: 'Suresh ka makka 15 quintal, bhav 2200, 1000 nagad diya',
       expectedPayablePaise: calcExpected(s5Input),
     });
-    voidSettlement(db, s5Wrong.id, 'Bhav galat tha (2250 karna tha)');
+    await voidSettlement(db, s5Wrong.id, 'Bhav galat tha (2250 karna tha)');
 
     const s6Input = {
       farmerId: 'f_05_suresh_gautam',
@@ -154,7 +147,7 @@ export function registerDemoRoutes(
       cashAdvancesPaise: [100_000],
       overrides: {},
     };
-    const s6Reissue = confirmSettlement(db, {
+    const s6Reissue = await confirmSettlement(db, {
       ...s6Input,
       mandiDateOverride: sampleDates[4],
       supersedes: s5Wrong.id,
@@ -162,10 +155,13 @@ export function registerDemoRoutes(
       expectedPayablePaise: calcExpected(s6Input),
     });
     if (s6Reissue.payout.chunks[0]) {
-      updatePayoutChunk(db, s6Reissue.id, s6Reissue.payout.chunks[0].id, { status: 'paid', channel: 'bank', utr: 'NEFT26112901' });
+      await updatePayoutChunk(db, s6Reissue.id, s6Reissue.payout.chunks[0].id, {
+        status: 'paid',
+        channel: 'bank',
+        utr: 'NEFT26112901',
+      });
     }
 
-    // Slips 7-12: varied commodities & settlements
     const extraDeals = [
       { farmerId: 'f_06_mahesh_betma', commodity: 'sarson', grams: 1_240_000, bhav: 540_000, cash: [200_000], daysAgo: 60, utt: 'Mahesh ka sarson 12 quintal 40 kilo, bhav 5400, 2000 nagad' },
       { farmerId: 'f_07_ramesh_kampel', commodity: 'lehsun', grams: 420_000, bhav: 950_000, cash: [], daysAgo: 75, utt: 'Ramesh ka lehsun 4 quintal 20 kilo, bhav 9500' },
@@ -184,7 +180,7 @@ export function registerDemoRoutes(
         cashAdvancesPaise: d.cash,
         overrides: {},
       };
-      confirmSettlement(db, {
+      await confirmSettlement(db, {
         ...inp,
         mandiDateOverride: dateDaysBeforeToday(d.daysAgo),
         rawUtterance: d.utt,

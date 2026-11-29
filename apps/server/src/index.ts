@@ -6,7 +6,7 @@ async function main() {
   const shutdown = async () => {
     try {
       await app.close();
-      db.close();
+      await db.close();
     } finally {
       process.exit(0);
     }

@@ -1,6 +1,6 @@
-import type Database from 'better-sqlite3';
 import { ulid } from 'ulid';
 import { postChunkPaidLedger, type PayoutChannel, type Settlement } from '@parchi/core';
+import type { DbAdapter } from '../db.js';
 import { ApiError } from './errors.js';
 import { getSettlementById } from './store.js';
 
@@ -10,14 +10,14 @@ export interface ChunkPatchInput {
   channel?: PayoutChannel;
 }
 
-export function updatePayoutChunk(
-  db: Database.Database,
+export async function updatePayoutChunk(
+  db: DbAdapter,
   settlementId: string,
   chunkId: string,
   patch: ChunkPatchInput,
-): Settlement {
-  const tx = db.transaction((): Settlement => {
-    const settlement = getSettlementById(db, settlementId);
+): Promise<Settlement> {
+  return db.transaction(async (tx): Promise<Settlement> => {
+    const settlement = await getSettlementById(tx, settlementId);
     if (!settlement) {
       throw new ApiError(404, 'settlement_not_found', `Settlement ${settlementId} not found`);
     }
@@ -36,12 +36,9 @@ export function updatePayoutChunk(
     const nextStatus = patch.status ?? chunk.status;
     const paidAt = transitioningToPaid ? new Date().toISOString() : chunk.paidAt;
 
-    db.prepare('UPDATE payout_chunks SET channel = ?, status = ?, paid_at = ?, utr = ? WHERE id = ?').run(
-      nextChannel,
-      nextStatus,
-      paidAt ?? null,
-      nextUtr ?? null,
-      chunkId,
+    await tx.run(
+      'UPDATE payout_chunks SET channel = ?, status = ?, paid_at = ?, utr = ? WHERE id = ?',
+      [nextChannel, nextStatus, paidAt ?? null, nextUtr ?? null, chunkId],
     );
 
     const updatedChunk = {
@@ -54,18 +51,19 @@ export function updatePayoutChunk(
 
     if (transitioningToPaid) {
       const entries = postChunkPaidLedger(settlement, updatedChunk, paidAt!, () => ulid());
-      const insertLedger = db.prepare(
-        'INSERT INTO ledger_entries (id, at, mandi_date, settlement_id, book, account, dr, cr, memo) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      );
       for (const le of entries) {
-        insertLedger.run(le.id, le.at, le.mandiDate, le.settlementId, le.book, le.account, le.dr, le.cr, le.memo);
+        await tx.run(
+          'INSERT INTO ledger_entries (id, at, mandi_date, settlement_id, book, account, dr, cr, memo) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+          [le.id, le.at, le.mandiDate, le.settlementId, le.book, le.account, le.dr, le.cr, le.memo],
+        );
       }
     }
 
-    const updated = getSettlementById(db, settlementId)!;
-    db.prepare('UPDATE settlements SET json = ? WHERE id = ?').run(JSON.stringify(updated), settlementId);
+    const updated = (await getSettlementById(tx, settlementId))!;
+    await tx.run('UPDATE settlements SET json = ? WHERE id = ?', [
+      JSON.stringify(updated),
+      settlementId,
+    ]);
     return updated;
   });
-
-  return tx();
 }

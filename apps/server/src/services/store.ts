@@ -1,29 +1,26 @@
-import type Database from 'better-sqlite3';
 import type { Farmer, PayoutChunk, RateCard, Settlement, Settings } from '@parchi/core';
+import type { DbExecutor } from '../db.js';
 import { DEFAULT_SETTINGS } from '../seed.js';
 
-export function getSettings(db: Database.Database): Settings {
-  const row = db.prepare("SELECT value FROM settings WHERE key = 'app'").get() as
-    | { value: string }
-    | undefined;
+export async function getSettings(db: DbExecutor): Promise<Settings> {
+  const row = await db.get<{ value: string }>("SELECT value FROM settings WHERE key = 'app'");
   if (!row) return { ...DEFAULT_SETTINGS };
   return { ...DEFAULT_SETTINGS, ...(JSON.parse(row.value) as Partial<Settings>) };
 }
 
-export function getActiveRateCard(db: Database.Database, forDate?: string): RateCard {
+export async function getActiveRateCard(db: DbExecutor, forDate?: string): Promise<RateCard> {
   const row = forDate
-    ? (db
-        .prepare(
-          'SELECT json FROM rate_cards WHERE effective_from <= ? ORDER BY effective_from DESC, created_at DESC LIMIT 1',
-        )
-        .get(forDate) as { json: string } | undefined)
+    ? await db.get<{ json: string }>(
+        'SELECT json FROM rate_cards WHERE effective_from <= ? ORDER BY effective_from DESC, created_at DESC LIMIT 1',
+        [forDate],
+      )
     : undefined;
 
   const fallback =
     row ??
-    (db
-      .prepare('SELECT json FROM rate_cards ORDER BY effective_from DESC, created_at DESC LIMIT 1')
-      .get() as { json: string } | undefined);
+    (await db.get<{ json: string }>(
+      'SELECT json FROM rate_cards ORDER BY effective_from DESC, created_at DESC LIMIT 1',
+    ));
 
   if (!fallback) {
     throw new Error('No rate card found in database');
@@ -53,17 +50,18 @@ export function mapFarmerRow(r: {
   };
 }
 
-export function listFarmers(db: Database.Database): Farmer[] {
-  const rows = db
-    .prepare('SELECT id, name_hi, name_en, aliases, village, phone, upi_vpa, created_at FROM farmers ORDER BY name_en, name_hi')
-    .all() as Array<Parameters<typeof mapFarmerRow>[0]>;
+export async function listFarmers(db: DbExecutor): Promise<Farmer[]> {
+  const rows = await db.all<Parameters<typeof mapFarmerRow>[0]>(
+    'SELECT id, name_hi, name_en, aliases, village, phone, upi_vpa, created_at FROM farmers ORDER BY name_en, name_hi',
+  );
   return rows.map(mapFarmerRow);
 }
 
-export function getFarmerById(db: Database.Database, id: string): Farmer | null {
-  const row = db
-    .prepare('SELECT id, name_hi, name_en, aliases, village, phone, upi_vpa, created_at FROM farmers WHERE id = ?')
-    .get(id) as Parameters<typeof mapFarmerRow>[0] | undefined;
+export async function getFarmerById(db: DbExecutor, id: string): Promise<Farmer | null> {
+  const row = await db.get<Parameters<typeof mapFarmerRow>[0]>(
+    'SELECT id, name_hi, name_en, aliases, village, phone, upi_vpa, created_at FROM farmers WHERE id = ?',
+    [id],
+  );
   return row ? mapFarmerRow(row) : null;
 }
 
@@ -89,16 +87,20 @@ export function mapChunkRow(r: {
   };
 }
 
-export function getSettlementById(db: Database.Database, id: string): Settlement | null {
-  const row = db.prepare('SELECT json, status, void_reason, superseded_by FROM settlements WHERE id = ?').get(id) as
-    | { json: string; status: 'confirmed' | 'void'; void_reason: string | null; superseded_by: string | null }
-    | undefined;
+export async function getSettlementById(db: DbExecutor, id: string): Promise<Settlement | null> {
+  const row = await db.get<{
+    json: string;
+    status: 'confirmed' | 'void';
+    void_reason: string | null;
+    superseded_by: string | null;
+  }>('SELECT json, status, void_reason, superseded_by FROM settlements WHERE id = ?', [id]);
   if (!row) return null;
 
   const settlement = JSON.parse(row.json) as Settlement;
-  const chunkRows = db
-    .prepare('SELECT id, seq, amount, channel, status, paid_at, utr, upi_link FROM payout_chunks WHERE settlement_id = ? ORDER BY seq ASC')
-    .all(id) as Array<Parameters<typeof mapChunkRow>[0]>;
+  const chunkRows = await db.all<Parameters<typeof mapChunkRow>[0]>(
+    'SELECT id, seq, amount, channel, status, paid_at, utr, upi_link FROM payout_chunks WHERE settlement_id = ? ORDER BY seq ASC',
+    [id],
+  );
   const storedChunks = settlement.payout.chunks;
 
   settlement.status = row.status;

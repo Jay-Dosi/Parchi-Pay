@@ -1,9 +1,9 @@
-import type Database from 'better-sqlite3';
 import type { FastifyInstance } from 'fastify';
 import { ulid } from 'ulid';
 import { z } from 'zod';
 import { applyProfileToRateCard, type RateCard } from '@parchi/core';
 import { getIstDate } from '../config.js';
+import type { DbAdapter } from '../db.js';
 import { ApiError } from '../services/errors.js';
 import { getActiveRateCard, getSettings } from '../services/store.js';
 
@@ -56,17 +56,17 @@ const RateCardSchema = z.object({
     .optional(),
 });
 
-export function registerRateCardRoutes(app: FastifyInstance, db: Database.Database): void {
+export function registerRateCardRoutes(app: FastifyInstance, db: DbAdapter): void {
   app.get('/api/ratecard', async () => {
     const today = getIstDate();
-    const settings = getSettings(db);
-    return applyProfileToRateCard(getActiveRateCard(db, today), settings.profile);
+    const settings = await getSettings(db);
+    return applyProfileToRateCard(await getActiveRateCard(db, today), settings.profile);
   });
 
   app.get('/api/ratecard/versions', async () => {
-    const rows = db
-      .prepare('SELECT id, effective_from, json, created_at FROM rate_cards ORDER BY effective_from DESC, created_at DESC')
-      .all() as Array<{ id: string; effective_from: string; json: string; created_at: string }>;
+    const rows = await db.all<{ id: string; effective_from: string; json: string; created_at: string }>(
+      'SELECT id, effective_from, json, created_at FROM rate_cards ORDER BY effective_from DESC, created_at DESC',
+    );
     return {
       versions: rows.map((r) => ({
         id: r.id,
@@ -84,7 +84,7 @@ export function registerRateCardRoutes(app: FastifyInstance, db: Database.Databa
     }
     const id = `rc_${ulid()}`;
     const createdAt = new Date().toISOString();
-    const settings = getSettings(db);
+    const settings = await getSettings(db);
     const card: RateCard = applyProfileToRateCard(
       {
         id,
@@ -93,11 +93,9 @@ export function registerRateCardRoutes(app: FastifyInstance, db: Database.Databa
       settings.profile,
     );
 
-    db.prepare('INSERT INTO rate_cards (id, effective_from, json, created_at) VALUES (?, ?, ?, ?)').run(
-      id,
-      card.effectiveFrom,
-      JSON.stringify(card),
-      createdAt,
+    await db.run(
+      'INSERT INTO rate_cards (id, effective_from, json, created_at) VALUES (?, ?, ?, ?)',
+      [id, card.effectiveFrom, JSON.stringify(card), createdAt],
     );
 
     return card;

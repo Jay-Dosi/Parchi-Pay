@@ -765,10 +765,9 @@ button.khata-date-btn.active {
     right: 0;
     bottom: calc(55px + env(safe-area-inset-bottom));
     background: var(--sheet);
-    border-top: 1px solid var(--rule);
+    border-top: 1px solid var(--rule-strong);
     padding: var(--gap-2) var(--gap-3);
     z-index: 19;
-    box-shadow: 0 -4px 14px rgb(36 35 31 / 8%);
   }
 
   .sticky-mobile-actions button {

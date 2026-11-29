@@ -1,4 +1,3 @@
-import type Database from 'better-sqlite3';
 import {
   DEFAULT_INDORE_RATE_CARD,
   type Farmer,
@@ -6,6 +5,7 @@ import {
   type Settings,
 } from '@parchi/core';
 import { getIstDate } from './config.js';
+import type { DbAdapter } from './db.js';
 
 export const DEFAULT_SETTINGS: Settings = {
   firmNameHi: 'श्री गणेश आढ़त (sample)',
@@ -16,8 +16,8 @@ export const DEFAULT_SETTINGS: Settings = {
   licenceNo: 'MP-IND-0421 (sample)',
   uiLang: 'hi',
   slipSize: 'a5',
-  upiCapPaise: 10_000_000, // ₹1,00,000
-  dailyUpiCapPaise: 20_000_000, // ₹2,00,000
+  upiCapPaise: 10_000_000,
+  dailyUpiCapPaise: 20_000_000,
   speechLang: 'hi-IN',
   confirmStep: 'risky',
   profile: 'demo',
@@ -38,36 +38,36 @@ export const SEED_FARMERS: Array<Omit<Farmer, 'createdAt'>> = [
   { id: 'f_11_babulal_hatod', nameHi: 'बाबूलाल प्रजापत', nameEn: 'Babulal Prajapat', aliases: ['babulal'], village: 'Hatod', phone: '', upiVpa: '' },
 ];
 
-export function seedDatabaseIfEmpty(db: Database.Database): void {
+export async function seedDatabaseIfEmpty(db: DbAdapter): Promise<void> {
   const now = new Date().toISOString();
 
-  const existingSettings = db
-    .prepare("SELECT value FROM settings WHERE key = 'app'")
-    .get() as { value: string } | undefined;
+  const existingSettings = await db.get<{ value: string }>(
+    "SELECT value FROM settings WHERE key = 'app'",
+  );
 
   if (!existingSettings) {
-    db.prepare("INSERT INTO settings (key, value) VALUES ('app', ?)").run(
+    await db.run("INSERT INTO settings (key, value) VALUES ('app', ?)", [
       JSON.stringify(DEFAULT_SETTINGS),
-    );
+    ]);
   }
 
-  const cardCount = (db.prepare('SELECT COUNT(*) as c FROM rate_cards').get() as { c: number }).c;
-  if (cardCount === 0) {
-    db.prepare(
+  const cardCountRow = await db.get<{ c: number }>('SELECT COUNT(*) as c FROM rate_cards');
+  if ((cardCountRow?.c ?? 0) === 0) {
+    await db.run(
       'INSERT INTO rate_cards (id, effective_from, json, created_at) VALUES (?, ?, ?, ?)',
-    ).run(
-      DEFAULT_INDORE_RATE_CARD.id,
-      DEFAULT_INDORE_RATE_CARD.effectiveFrom,
-      JSON.stringify(DEFAULT_INDORE_RATE_CARD),
-      now,
+      [
+        DEFAULT_INDORE_RATE_CARD.id,
+        DEFAULT_INDORE_RATE_CARD.effectiveFrom,
+        JSON.stringify(DEFAULT_INDORE_RATE_CARD),
+        now,
+      ],
     );
   }
 
-  const activeCard = db
-    .prepare(
-      'SELECT id, json FROM rate_cards WHERE effective_from <= ? ORDER BY effective_from DESC, created_at DESC LIMIT 1',
-    )
-    .get(getIstDate()) as { id: string; json: string } | undefined;
+  const activeCard = await db.get<{ id: string; json: string }>(
+    'SELECT id, json FROM rate_cards WHERE effective_from <= ? ORDER BY effective_from DESC, created_at DESC LIMIT 1',
+    [getIstDate()],
+  );
   if (activeCard && /^rc_indore_sample_v\d+$/.test(activeCard.id)) {
     const storedCard = JSON.parse(activeCard.json) as RateCard;
     const existingHeadKeys = new Set(storedCard.heads.map((head) => head.key));
@@ -78,9 +78,7 @@ export function seedDatabaseIfEmpty(db: Database.Database): void {
     if (missingHeads.length > 0) {
       let version = 2;
       let versionId = `rc_indore_sample_v${version}`;
-      while (
-        db.prepare('SELECT 1 FROM rate_cards WHERE id = ?').get(versionId)
-      ) {
+      while (await db.get('SELECT 1 FROM rate_cards WHERE id = ?', [versionId])) {
         version += 1;
         versionId = `rc_indore_sample_v${version}`;
       }
@@ -92,31 +90,31 @@ export function seedDatabaseIfEmpty(db: Database.Database): void {
         effectiveFrom,
         heads: [...storedCard.heads, ...missingHeads].sort((a, b) => a.order - b.order),
       };
-      db.prepare(
+      await db.run(
         'INSERT OR IGNORE INTO rate_cards (id, effective_from, json, created_at) VALUES (?, ?, ?, ?)',
-      ).run(versionId, effectiveFrom, JSON.stringify(upgradedCard), now);
+        [versionId, effectiveFrom, JSON.stringify(upgradedCard), now],
+      );
     }
   }
 
-  const farmerCount = (db.prepare('SELECT COUNT(*) as c FROM farmers').get() as { c: number }).c;
-  if (farmerCount === 0) {
-    const insertFarmer = db.prepare(
-      'INSERT INTO farmers (id, name_hi, name_en, aliases, village, phone, upi_vpa, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-    );
-    const tx = db.transaction(() => {
+  const farmerCountRow = await db.get<{ c: number }>('SELECT COUNT(*) as c FROM farmers');
+  if ((farmerCountRow?.c ?? 0) === 0) {
+    await db.transaction(async (tx) => {
       for (const f of SEED_FARMERS) {
-        insertFarmer.run(
-          f.id,
-          f.nameHi,
-          f.nameEn,
-          JSON.stringify(f.aliases),
-          f.village,
-          f.phone,
-          f.upiVpa,
-          now,
+        await tx.run(
+          'INSERT INTO farmers (id, name_hi, name_en, aliases, village, phone, upi_vpa, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+          [
+            f.id,
+            f.nameHi,
+            f.nameEn,
+            JSON.stringify(f.aliases),
+            f.village,
+            f.phone,
+            f.upiVpa,
+            now,
+          ],
         );
       }
     });
-    tx();
   }
 }

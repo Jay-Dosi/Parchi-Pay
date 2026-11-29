@@ -1,29 +1,29 @@
-import type Database from 'better-sqlite3';
 import type { FastifyInstance } from 'fastify';
 import { DEFAULT_COMMODITIES, type Settlement } from '@parchi/core';
 import { getIstDate, isLlmConfigured, type ServerConfig } from '../config.js';
+import type { DbAdapter } from '../db.js';
 import { getActiveRateCard, getSettings, listFarmers } from '../services/store.js';
 
 export function registerBootstrapRoutes(
   app: FastifyInstance,
-  db: Database.Database,
+  db: DbAdapter,
   cfg: ServerConfig,
 ): void {
   app.get('/api/bootstrap', async () => {
     const today = getIstDate();
-    const settings = getSettings(db);
-    const rateCard = getActiveRateCard(db, today);
-    const farmers = listFarmers(db);
+    const settings = await getSettings(db);
+    const rateCard = await getActiveRateCard(db, today);
+    const farmers = await listFarmers(db);
 
-    const todayRows = db
-      .prepare('SELECT json, status FROM settlements WHERE mandi_date = ? ORDER BY created_at DESC LIMIT 50')
-      .all(today) as Array<{ json: string; status: string }>;
+    const todayRows = await db.all<{ json: string; status: string }>(
+      'SELECT json, status FROM settlements WHERE mandi_date = ? ORDER BY created_at DESC LIMIT 50',
+      [today],
+    );
 
-    const todaySettlements = todayRows.map((r) => {
+    const todaySettlements = [];
+    for (const r of todayRows) {
       const s = JSON.parse(r.json) as Settlement;
-      const chunks = db
-        .prepare('SELECT id, seq, amount, channel, status, paid_at, utr, upi_link FROM payout_chunks WHERE settlement_id = ? ORDER BY seq ASC')
-        .all(s.id) as Array<{
+      const chunks = await db.all<{
         id: string;
         seq: number;
         amount: number;
@@ -32,8 +32,11 @@ export function registerBootstrapRoutes(
         paid_at: string | null;
         utr: string | null;
         upi_link: string | null;
-      }>;
-      return {
+      }>(
+        'SELECT id, seq, amount, channel, status, paid_at, utr, upi_link FROM payout_chunks WHERE settlement_id = ? ORDER BY seq ASC',
+        [s.id],
+      );
+      todaySettlements.push({
         id: s.id,
         slipNo: s.slipNo,
         farmerId: s.farmerId,
@@ -52,19 +55,17 @@ export function registerBootstrapRoutes(
         paidUpiPaise: chunks
           .filter((c) => c.status === 'paid' && c.channel === 'upi')
           .reduce((a, c) => a + c.amount, 0),
-      };
-    });
+      });
+    }
 
-    // Last-7-day commodity bhav averages (only when >= 3 data points as per R3, or return all with count)
     const sevenDaysAgo = getIstDate(new Date(Date.now() - 7 * 86400_000));
-    const avgRows = db
-      .prepare(
-        `SELECT commodity, CAST(ROUND(AVG(bhav)) AS INTEGER) as avgBhav, COUNT(*) as cnt
-         FROM settlements
-         WHERE status = 'confirmed' AND mandi_date >= ?
-         GROUP BY commodity`,
-      )
-      .all(sevenDaysAgo) as Array<{ commodity: string; avgBhav: number; cnt: number }>;
+    const avgRows = await db.all<{ commodity: string; avgBhav: number; cnt: number }>(
+      `SELECT commodity, CAST(ROUND(AVG(bhav)) AS INTEGER) as avgBhav, COUNT(*) as cnt
+       FROM settlements
+       WHERE status = 'confirmed' AND mandi_date >= ?
+       GROUP BY commodity`,
+      [sevenDaysAgo],
+    );
 
     const bhavAverages: Record<string, { avgPaise: number; count: number }> = {};
     for (const row of avgRows) {

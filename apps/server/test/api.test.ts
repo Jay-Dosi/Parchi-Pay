@@ -49,12 +49,12 @@ describe('Server API', () => {
         index === 0 ? { ...head, rate: 1234 } : head,
       ),
     };
-    db.prepare('UPDATE rate_cards SET json = ? WHERE id = ?').run(
+    await db.run('UPDATE rate_cards SET json = ? WHERE id = ?', [
       JSON.stringify(legacyCard),
       legacyCard.id,
-    );
+    ]);
 
-    seedDatabaseIfEmpty(db);
+    await seedDatabaseIfEmpty(db);
 
     const activeResponse = await app.inject({ method: 'GET', url: '/api/ratecard' });
     const activeCard = activeResponse.json();
@@ -102,8 +102,8 @@ describe('Server API', () => {
     });
     expect(res.statusCode).toBe(409);
     expect(res.json().error.code).toBe('payable_mismatch');
-    const count = (db.prepare('SELECT COUNT(*) as c FROM settlements').get() as { c: number }).c;
-    expect(count).toBe(0);
+    const countRow = await db.get<{ c: number }>('SELECT COUNT(*) as c FROM settlements');
+    expect(countRow?.c).toBe(0);
   });
 
   it('confirms Golden Case 1, verifies code, detects DB tampering, and preserves snapshot after rate card edit', async () => {
@@ -154,7 +154,10 @@ describe('Server API', () => {
     // Tamper stored amount in SQLite and assert verify breaks
     const tampered = fetched.json();
     tampered.lines.payable = 100;
-    db.prepare('UPDATE settlements SET json = ? WHERE id = ?').run(JSON.stringify(tampered), created.id);
+    await db.run('UPDATE settlements SET json = ? WHERE id = ?', [
+      JSON.stringify(tampered),
+      created.id,
+    ]);
     const vBad = await app.inject({
       method: 'GET',
       url: `/api/verify?slipNo=${created.slipNo}&code=${created.verifyCode}`,

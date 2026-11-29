@@ -1,6 +1,6 @@
-import type Database from 'better-sqlite3';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
+import type { DbAdapter } from '../db.js';
 import { ApiError } from '../services/errors.js';
 import { getSettings } from '../services/store.js';
 
@@ -21,7 +21,7 @@ const SettingsPatchSchema = z.object({
   upiSplit: z.enum(['greedy', 'equal']).optional(),
 });
 
-export function registerSettingsRoutes(app: FastifyInstance, db: Database.Database): void {
+export function registerSettingsRoutes(app: FastifyInstance, db: DbAdapter): void {
   app.get('/api/settings', async () => getSettings(db));
 
   app.put('/api/settings', async (req) => {
@@ -29,9 +29,11 @@ export function registerSettingsRoutes(app: FastifyInstance, db: Database.Databa
     if (!parsed.success) {
       throw new ApiError(400, 'validation_error', 'Invalid settings payload', parsed.error.flatten());
     }
-    const current = getSettings(db);
+    const current = await getSettings(db);
     const next = { ...current, ...parsed.data };
-    db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('app', ?)").run(JSON.stringify(next));
+    await db.run("INSERT OR REPLACE INTO settings (key, value) VALUES ('app', ?)", [
+      JSON.stringify(next),
+    ]);
     return next;
   });
 }

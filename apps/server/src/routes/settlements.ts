@@ -1,7 +1,7 @@
-import type Database from 'better-sqlite3';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { getIstDate } from '../config.js';
+import type { DbAdapter } from '../db.js';
 import { updatePayoutChunk } from '../services/chunks.js';
 import { confirmSettlement } from '../services/confirm.js';
 import { ApiError } from '../services/errors.js';
@@ -48,31 +48,33 @@ const ChunkPatchSchema = z.object({
   channel: z.enum(['upi', 'bank', 'cash']).optional(),
 });
 
-export function registerSettlementRoutes(app: FastifyInstance, db: Database.Database): void {
+export function registerSettlementRoutes(app: FastifyInstance, db: DbAdapter): void {
   app.post('/api/settlements', async (req, reply) => {
     const parsed = CreateSettlementSchema.safeParse(req.body);
     if (!parsed.success) {
       throw new ApiError(400, 'validation_error', 'Invalid settlement payload', parsed.error.flatten());
     }
-    const created = confirmSettlement(db, parsed.data);
+    const created = await confirmSettlement(db, parsed.data);
     return reply.code(201).send(created);
   });
 
   app.get('/api/settlements', async (req) => {
     const q = req.query as { date?: string };
     const date = q.date || getIstDate();
-    const rows = db
-      .prepare('SELECT id FROM settlements WHERE mandi_date = ? ORDER BY created_at DESC LIMIT 100')
-      .all(date) as Array<{ id: string }>;
-    return {
-      date,
-      settlements: rows.map((r) => getSettlementById(db, r.id)!),
-    };
+    const rows = await db.all<{ id: string }>(
+      'SELECT id FROM settlements WHERE mandi_date = ? ORDER BY created_at DESC LIMIT 100',
+      [date],
+    );
+    const settlements = [];
+    for (const r of rows) {
+      settlements.push((await getSettlementById(db, r.id))!);
+    }
+    return { date, settlements };
   });
 
   app.get('/api/settlements/:id', async (req) => {
     const { id } = req.params as { id: string };
-    const s = getSettlementById(db, id);
+    const s = await getSettlementById(db, id);
     if (!s) {
       throw new ApiError(404, 'settlement_not_found', `Settlement ${id} not found`);
     }

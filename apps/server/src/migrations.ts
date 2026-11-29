@@ -1,7 +1,7 @@
-import type Database from 'better-sqlite3';
+import type { DbAdapter } from './db.js';
 
-export function runMigrations(db: Database.Database): void {
-  db.exec(`
+export async function runMigrations(db: DbAdapter): Promise<void> {
+  await db.exec(`
     CREATE TABLE IF NOT EXISTS settings (
       key TEXT PRIMARY KEY,
       value TEXT NOT NULL

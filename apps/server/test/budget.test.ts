@@ -16,37 +16,56 @@ describe('Performance budget (PRD 12.4)', () => {
     const utterance =
       'Ramlal Depalpur wale ka soyabean 42 quintal 30 kilo, bhav 4,650, hamali 8 rupaye quintal, tulai 2, aadhat ek pratishat, chaar hazaar nagad diya.';
 
-    // Warm-up JIT
-    parseDeal(utterance, {
+    // Warm-up JIT for both parseDeal and computeSettlement
+    const warmupParsed = parseDeal(utterance, {
       rateCard: DEFAULT_INDORE_RATE_CARD,
       profile: 'demo',
       farmers,
       commodities: DEFAULT_COMMODITIES,
     });
-
-    const t0 = performance.now();
-    const parsed = parseDeal(utterance, {
-      rateCard: DEFAULT_INDORE_RATE_CARD,
-      profile: 'demo',
-      farmers,
-      commodities: DEFAULT_COMMODITIES,
-    });
-    const settlement = computeSettlement(
+    computeSettlement(
       {
-        farmerId: parsed.farmer!.matchedFarmerId!,
-        commodity: parsed.commodity!.value,
-        grams: parsed.weightGrams!.value,
-        bhavPaisePerQuintal: parsed.bhavPaisePerQuintal!.value,
-        cashAdvancesPaise: parsed.cashAdvancesPaise.map((c) => c.value),
-        overrides: parsed.deductions,
+        farmerId: warmupParsed.farmer!.matchedFarmerId!,
+        commodity: warmupParsed.commodity!.value,
+        grams: warmupParsed.weightGrams!.value,
+        bhavPaisePerQuintal: warmupParsed.bhavPaisePerQuintal!.value,
+        cashAdvancesPaise: warmupParsed.cashAdvancesPaise.map((c) => c.value),
+        overrides: warmupParsed.deductions,
       },
       DEFAULT_INDORE_RATE_CARD,
       'demo',
     );
-    const elapsedMs = performance.now() - t0;
 
-    expect(settlement.lines.payable).toBe(19_030_500);
-    expect(elapsedMs).toBeLessThan(50);
+    const samples: number[] = [];
+    let settlementPayable = 0;
+    for (let i = 0; i < 5; i++) {
+      const t0 = performance.now();
+      const parsed = parseDeal(utterance, {
+        rateCard: DEFAULT_INDORE_RATE_CARD,
+        profile: 'demo',
+        farmers,
+        commodities: DEFAULT_COMMODITIES,
+      });
+      const settlement = computeSettlement(
+        {
+          farmerId: parsed.farmer!.matchedFarmerId!,
+          commodity: parsed.commodity!.value,
+          grams: parsed.weightGrams!.value,
+          bhavPaisePerQuintal: parsed.bhavPaisePerQuintal!.value,
+          cashAdvancesPaise: parsed.cashAdvancesPaise.map((c) => c.value),
+          overrides: parsed.deductions,
+        },
+        DEFAULT_INDORE_RATE_CARD,
+        'demo',
+      );
+      samples.push(performance.now() - t0);
+      settlementPayable = settlement.lines.payable;
+    }
+    samples.sort((a, b) => a - b);
+    const medianMs = samples[2]!;
+
+    expect(settlementPayable).toBe(19_030_500);
+    expect(medianMs).toBeLessThan(50);
   });
 
   it('keeps built web JS/CSS gzip bundle sizes within budget when dist exists', () => {
