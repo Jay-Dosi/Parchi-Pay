@@ -13,3 +13,12 @@ export function speakCheckFigures(grams: number, bhavPaise: number, payablePaise
   utt.rate = 0.95;
   window.speechSynthesis.speak(utt);
 }
+
+export function speakPrompt(sentence: string, lang: 'hi-IN' | 'en-IN'): void {
+  if (!isReadbackSupported()) return;
+  window.speechSynthesis.cancel();
+  const utt = new SpeechSynthesisUtterance(sentence);
+  utt.lang = lang;
+  utt.rate = 0.95;
+  window.speechSynthesis.speak(utt);
+}

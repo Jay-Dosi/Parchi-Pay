@@ -2,8 +2,10 @@ import type Database from 'better-sqlite3';
 import {
   DEFAULT_INDORE_RATE_CARD,
   type Farmer,
+  type RateCard,
   type Settings,
 } from '@parchi/core';
+import { getIstDate } from './config.js';
 
 export const DEFAULT_SETTINGS: Settings = {
   firmNameHi: 'श्री गणेश आढ़त (sample)',
@@ -34,15 +36,6 @@ export const SEED_FARMERS: Array<Omit<Farmer, 'createdAt'>> = [
   { id: 'f_09_gopal_san', nameHi: 'गोपाल शर्मा', nameEn: 'Gopal Sharma', aliases: ['gopal'], village: 'Sanwer', phone: '9826011009', upiVpa: 'gopal@upi' },
   { id: 'f_10_shankar_mhow', nameHi: 'शंकर ठाकुर', nameEn: 'Shankar Thakur', aliases: ['shankar'], village: 'Mhow', phone: '9826011010', upiVpa: 'shankar@upi' },
   { id: 'f_11_babulal_hatod', nameHi: 'बाबूलाल प्रजापत', nameEn: 'Babulal Prajapat', aliases: ['babulal'], village: 'Hatod', phone: '', upiVpa: '' },
-  { id: 'f_12_lakhan_gautam', nameHi: 'लखन सोलंकी', nameEn: 'Lakhan Solanki', aliases: ['lakhan'], village: 'Gautampura', phone: '', upiVpa: '' },
-  { id: 'f_13_kamal_betma', nameHi: 'कमल मालवीय', nameEn: 'Kamal Malviya', aliases: ['kamal'], village: 'Betma', phone: '', upiVpa: '' },
-  { id: 'f_14_jagdish_kampel', nameHi: 'जगदीश नागर', nameEn: 'Jagdish Nagar', aliases: ['jagdish'], village: 'Kampel', phone: '', upiVpa: '' },
-  { id: 'f_15_bhagwan_dep', nameHi: 'भगवान सिंह', nameEn: 'Bhagwan Singh', aliases: ['bhagwan'], village: 'Depalpur', phone: '', upiVpa: '' },
-  { id: 'f_16_premlal_san', nameHi: 'प्रेमलाल राठौर', nameEn: 'Premlal Rathore', aliases: ['premlal'], village: 'Sanwer', phone: '', upiVpa: '' },
-  { id: 'f_17_omprakash_mhow', nameHi: 'ओमप्रकाश जोशी', nameEn: 'Omprakash Joshi', aliases: ['omprakash'], village: 'Mhow', phone: '', upiVpa: '' },
-  { id: 'f_18_hariram_hatod', nameHi: 'हरिराम कुमावत', nameEn: 'Hariram Kumawat', aliases: ['hariram'], village: 'Hatod', phone: '', upiVpa: '' },
-  { id: 'f_19_narayan_betma', nameHi: 'नारायण मंडलोई', nameEn: 'Narayan Mandloi', aliases: ['narayan'], village: 'Betma', phone: '', upiVpa: '' },
-  { id: 'f_20_satish_kampel', nameHi: 'सतीश चौहान', nameEn: 'Satish Chouhan', aliases: ['satish'], village: 'Kampel', phone: '', upiVpa: '' },
 ];
 
 export function seedDatabaseIfEmpty(db: Database.Database): void {
@@ -68,6 +61,41 @@ export function seedDatabaseIfEmpty(db: Database.Database): void {
       JSON.stringify(DEFAULT_INDORE_RATE_CARD),
       now,
     );
+  }
+
+  const activeCard = db
+    .prepare(
+      'SELECT id, json FROM rate_cards WHERE effective_from <= ? ORDER BY effective_from DESC, created_at DESC LIMIT 1',
+    )
+    .get(getIstDate()) as { id: string; json: string } | undefined;
+  if (activeCard && /^rc_indore_sample_v\d+$/.test(activeCard.id)) {
+    const storedCard = JSON.parse(activeCard.json) as RateCard;
+    const existingHeadKeys = new Set(storedCard.heads.map((head) => head.key));
+    const missingHeads = DEFAULT_INDORE_RATE_CARD.heads.filter(
+      (head) => !existingHeadKeys.has(head.key),
+    );
+
+    if (missingHeads.length > 0) {
+      let version = 2;
+      let versionId = `rc_indore_sample_v${version}`;
+      while (
+        db.prepare('SELECT 1 FROM rate_cards WHERE id = ?').get(versionId)
+      ) {
+        version += 1;
+        versionId = `rc_indore_sample_v${version}`;
+      }
+
+      const effectiveFrom = getIstDate();
+      const upgradedCard: RateCard = {
+        ...storedCard,
+        id: versionId,
+        effectiveFrom,
+        heads: [...storedCard.heads, ...missingHeads].sort((a, b) => a.order - b.order),
+      };
+      db.prepare(
+        'INSERT OR IGNORE INTO rate_cards (id, effective_from, json, created_at) VALUES (?, ?, ?, ?)',
+      ).run(versionId, effectiveFrom, JSON.stringify(upgradedCard), now);
+    }
   }
 
   const farmerCount = (db.prepare('SELECT COUNT(*) as c FROM farmers').get() as { c: number }).c;

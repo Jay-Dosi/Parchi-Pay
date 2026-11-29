@@ -50,11 +50,13 @@ export function checkSpeechSupport(): SpeechRecognitionSupport {
 export function createSpeechController(opts: {
   lang: 'hi-IN' | 'en-IN';
   onInterim: (transcript: string, isFinal: boolean) => void;
+  onEnd?: () => void;
   onStateChange: (listening: boolean) => void;
   onError: (msg: string) => void;
 }) {
   let rec: SpeechRecognitionLike | null = null;
   let active = false;
+  let endTimer: number | undefined;
 
   return {
     start() {
@@ -83,17 +85,33 @@ export function createSpeechController(opts: {
         const combined = (finalPart + interimPart).trim();
         const last = ev.results[ev.results.length - 1];
         opts.onInterim(combined, Boolean(last?.isFinal));
+        if (endTimer !== undefined) window.clearTimeout(endTimer);
+        if (last?.isFinal) {
+          const currentRec = rec;
+          endTimer = window.setTimeout(() => {
+            if (active && currentRec) {
+              try {
+                currentRec.stop();
+              } catch {
+                // Recognition may already have ended.
+              }
+            }
+          }, 1800);
+        }
       };
 
       rec.onerror = (ev) => {
+        if (endTimer !== undefined) window.clearTimeout(endTimer);
         active = false;
         opts.onStateChange(false);
         opts.onError(ev.error || 'mic_error');
       };
 
       rec.onend = () => {
+        if (endTimer !== undefined) window.clearTimeout(endTimer);
         active = false;
         opts.onStateChange(false);
+        opts.onEnd?.();
       };
 
       try {
@@ -104,6 +122,7 @@ export function createSpeechController(opts: {
       }
     },
     stop() {
+      if (endTimer !== undefined) window.clearTimeout(endTimer);
       if (rec && active) {
         try {
           rec.stop();

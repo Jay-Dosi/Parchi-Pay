@@ -1,5 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import { DEFAULT_INDORE_RATE_CARD } from '@parchi/core';
 import { buildApp } from '../src/app.js';
+import { getIstDate } from '../src/config.js';
+import { seedDatabaseIfEmpty } from '../src/seed.js';
 
 describe('Server API', () => {
   const cleanups: Array<() => Promise<void>> = [];
@@ -32,10 +35,39 @@ describe('Server API', () => {
     const b = await app.inject({ method: 'GET', url: '/api/bootstrap' });
     expect(b.statusCode).toBe(200);
     const boot = b.json();
-    expect(boot.farmers.length).toBe(20);
+    expect(boot.farmers.length).toBe(11);
     expect(boot.commodities.length).toBe(11);
     expect(boot.rateCard.mandiName).toContain('Indore');
     expect(boot.llm.configured).toBe(false);
+  });
+
+  it('adds newly introduced sample rates as a new version without changing the saved version', async () => {
+    const { app, db } = await setup();
+    const legacyCard = {
+      ...DEFAULT_INDORE_RATE_CARD,
+      heads: DEFAULT_INDORE_RATE_CARD.heads.slice(0, 5).map((head, index) =>
+        index === 0 ? { ...head, rate: 1234 } : head,
+      ),
+    };
+    db.prepare('UPDATE rate_cards SET json = ? WHERE id = ?').run(
+      JSON.stringify(legacyCard),
+      legacyCard.id,
+    );
+
+    seedDatabaseIfEmpty(db);
+
+    const activeResponse = await app.inject({ method: 'GET', url: '/api/ratecard' });
+    const activeCard = activeResponse.json();
+    expect(activeCard.heads.map((head: { key: string }) => head.key)).toEqual(
+      DEFAULT_INDORE_RATE_CARD.heads.map((head) => head.key),
+    );
+    expect(activeCard.heads.find((head: { key: string }) => head.key === 'hamali').rate).toBe(1234);
+
+    const versionsResponse = await app.inject({ method: 'GET', url: '/api/ratecard/versions' });
+    const versions = versionsResponse.json().versions;
+    expect(versions).toHaveLength(2);
+    expect(versions.find((version: { id: string }) => version.id === legacyCard.id).rateCard.heads)
+      .toHaveLength(5);
   });
 
   it('treats placeholder API keys as not set and returns 503 on /api/assist/parse', async () => {
@@ -242,11 +274,35 @@ describe('Server API', () => {
     expect(seedRes.statusCode).toBe(200);
     expect(seedRes.json().seeded).toBe(12);
 
-    const report = await app.inject({ method: 'GET', url: '/api/report/day' });
-    expect(report.statusCode).toBe(200);
-    expect(report.json().counts.total).toBe(12);
-    expect(report.json().counts.voided).toBe(1);
-    expect(report.json().counts.confirmed).toBe(11);
+    const ledger = await app.inject({
+      method: 'GET',
+      url: '/api/farmers/f_01_ramlal_dep/ledger',
+    });
+    expect(ledger.statusCode).toBe(200);
+    expect(ledger.json().entries.length).toBeGreaterThan(0);
+
+    const seededBackup = await app.inject({ method: 'GET', url: '/api/backup' });
+    const seededDates: string[] = [
+      ...new Set<string>(
+        seededBackup.json().settlements.map((settlement: { mandi_date: string }) => settlement.mandi_date),
+      ),
+    ];
+    expect(seededDates).toHaveLength(5);
+    expect(seededDates.every((date) => date < getIstDate())).toBe(true);
+
+    let seededSettlementCount = 0;
+    let seededVoidedCount = 0;
+    for (const date of seededDates) {
+      const report = await app.inject({ method: 'GET', url: `/api/report/day?date=${date}` });
+      expect(report.statusCode).toBe(200);
+      seededSettlementCount += report.json().counts.total;
+      seededVoidedCount += report.json().counts.voided;
+    }
+    expect(seededSettlementCount).toBe(12);
+    expect(seededVoidedCount).toBe(1);
+
+    const todayReport = await app.inject({ method: 'GET', url: '/api/report/day' });
+    expect(todayReport.json().counts.total).toBe(0);
 
     // CSV formula guard test: create farmer starting with '='
     await app.inject({
@@ -274,6 +330,7 @@ describe('Server API', () => {
     const backup = await app.inject({ method: 'GET', url: '/api/backup' });
     expect(backup.statusCode).toBe(200);
     const backupJson = backup.json();
+    expect(backupJson.settlements).toHaveLength(13);
 
     await app.inject({ method: 'POST', url: '/api/demo/reset' });
     const afterReset = await app.inject({ method: 'GET', url: '/api/report/day' });
@@ -282,6 +339,6 @@ describe('Server API', () => {
     const restore = await app.inject({ method: 'POST', url: '/api/restore', payload: backupJson });
     expect(restore.statusCode).toBe(200);
     const afterRestore = await app.inject({ method: 'GET', url: '/api/report/day' });
-    expect(afterRestore.json().counts.total).toBe(13);
+    expect(afterRestore.json().counts.total).toBe(1);
   });
 });

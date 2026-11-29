@@ -27,7 +27,7 @@ import {
 } from '../../draft.js';
 import { getDict } from '../../i18n/index.js';
 import { navigate } from '../../router.js';
-import { isReadbackSupported, speakCheckFigures } from '../../voice/readback.js';
+import { isReadbackSupported, speakCheckFigures, speakPrompt } from '../../voice/readback.js';
 import { checkSpeechSupport, createSpeechController } from '../../voice/speech.js';
 import { MicIcon, SpeakerIcon } from '../components/Icons.js';
 import { PayoutPanel } from '../slip/PayoutPanel.js';
@@ -89,6 +89,8 @@ export function AajView({
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   const [rawText, setRawText] = useState<string>(() => loadDraftText());
+  const rawTextRef = useRef(rawText);
+  const followUpPendingRef = useRef(false);
   const [debouncedText, setDebouncedText] = useState<string>(rawText);
   const deferredText = useDeferredValue(debouncedText);
 
@@ -157,6 +159,7 @@ export function AajView({
 
   // Save draft to sessionStorage & debounce parse at 120ms
   useEffect(() => {
+    rawTextRef.current = rawText;
     saveDraftText(rawText);
     const id = window.setTimeout(() => setDebouncedText(rawText), 120);
     return () => window.clearTimeout(id);
@@ -166,6 +169,7 @@ export function AajView({
   useEffect(() => {
     if (!supersedesTarget) return;
     setConfirmedSlip(null);
+    rawTextRef.current = supersedesTarget.rawUtterance || '';
     setRawText(supersedesTarget.rawUtterance || '');
     setManualFarmerId(supersedesTarget.farmerId);
     setManualCommodity(supersedesTarget.commodity);
@@ -470,6 +474,8 @@ export function AajView({
 
   function handleClear() {
     speechCtrlRef.current?.stop();
+    rawTextRef.current = '';
+    followUpPendingRef.current = false;
     setRawText('');
     setDebouncedText('');
     setFromMic(false);
@@ -500,12 +506,61 @@ export function AajView({
       speechCtrlRef.current?.stop();
       return;
     }
+    const isFollowUp = followUpPendingRef.current;
+    const baseText = rawTextRef.current.trim();
     const ctrl = createSpeechController({
       lang: settings.speechLang,
       onInterim: (transcript) => {
         setFromMic(true);
-        setRawText(transcript);
-        setDebouncedText(transcript);
+        const nextText = isFollowUp && baseText
+          ? `${baseText} ${transcript}`.trim()
+          : transcript;
+        rawTextRef.current = nextText;
+        setRawText(nextText);
+        setDebouncedText(nextText);
+      },
+      onEnd: () => {
+        const currentText = rawTextRef.current.trim();
+        if (!currentText) return;
+        const parsedAtEnd = parseDeal(currentText, {
+          rateCard,
+          profile: settings.profile,
+          farmers,
+          commodities,
+          fromMic: true,
+        });
+        const missing = parsedAtEnd.missingRequired.filter((field) => {
+          if (field === 'farmer') return !manualFarmerId;
+          if (field === 'commodity') return !manualCommodity;
+          if (field === 'weight') return !manualGrams;
+          return !manualBhavPaise;
+        });
+        if (
+          !manualFarmerId &&
+          !parsedAtEnd.farmer?.matchedFarmerId &&
+          !missing.includes('farmer')
+        ) {
+          missing.unshift('farmer');
+        }
+        followUpPendingRef.current = missing.length > 0;
+        if (missing.length === 0) return;
+
+        const promptDict = getDict(settings.speechLang === 'hi-IN' ? 'hi' : 'en');
+        const field = missing[0]!;
+        let prompt: string;
+        if (field === 'farmer') {
+          const farmer = parsedAtEnd.farmer;
+          if (farmer && farmer.candidates.length > 1) {
+            prompt = promptDict.aaj.missingFollowUp.farmerAmbiguous;
+          } else if (farmer && farmer.candidates.length === 0) {
+            prompt = promptDict.aaj.missingFollowUp.newFarmer.replace('{name}', farmer.value);
+          } else {
+            prompt = promptDict.aaj.missingFollowUp.farmer;
+          }
+        } else {
+          prompt = promptDict.aaj.missingFollowUp[field];
+        }
+        speakPrompt(prompt, settings.speechLang);
       },
       onStateChange: (isOn) => setListening(isOn),
       onError: () => setListening(false),
@@ -608,6 +663,7 @@ export function AajView({
     onFarmerCreated(created);
     setManualFarmerId(created.id);
     setSources((s) => ({ ...s, farmer: 'manual' }));
+    followUpPendingRef.current = Boolean(parsed?.missingRequired.some((field) => field !== 'farmer'));
     setAddFarmerOpen(false);
     setNewFarmerHi('');
     setNewFarmerEn('');
@@ -673,6 +729,8 @@ export function AajView({
             value={rawText}
             onChange={(e) => {
               setFromMic(false);
+              followUpPendingRef.current = false;
+              rawTextRef.current = e.target.value;
               setRawText(e.target.value);
             }}
             onKeyDown={(e) => {
@@ -754,19 +812,20 @@ export function AajView({
             </div>
           )}
 
-          {parsed?.farmer &&
+          {parsed &&
             !effectiveFarmerId &&
-            parsed.farmer.candidates.length === 0 && (
+            (!parsed.farmer || parsed.farmer.candidates.length === 0) && (
               <div style={{ marginTop: 'var(--gap-2)' }}>
                 <button
                   type="button"
                   className="btn-secondary btn-sm"
                   onClick={() => {
-                    setNewFarmerEn(parsed.farmer!.value);
+                    setNewFarmerEn(parsed.farmer?.value ?? '');
                     setAddFarmerOpen((v) => !v);
                   }}
                 >
-                  + {dict.aaj.addFarmer} "{parsed.farmer.value}"
+                  + {dict.aaj.addFarmer}
+                  {parsed.farmer ? ` "${parsed.farmer.value}"` : ''}
                 </button>
               </div>
             )}

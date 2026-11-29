@@ -166,4 +166,26 @@ describe('Settlement engine - Golden Test Cases (PRD 8.4)', () => {
     expect(s.lines.roundOff).toBe(0);
     expect(s.payout.chunks.map((c) => c.amountPaise)).toEqual([10_000_000, 9_227_200]);
   });
+
+  it('Weight cuts reduce chargeable weight before valuation', () => {
+    const s = computeSettlement(
+      {
+        farmerId: 'f_weight',
+        commodity: 'gehu',
+        grams: 1_000_000,
+        bhavPaisePerQuintal: 250_000,
+        bags: 40,
+        cashAdvancesPaise: [],
+        overrides: {
+          bora_wajan: { enabled: true, basis: 'per_bag_weight', rate: 600 },
+          karda: { enabled: true, basis: 'percent_of_weight', rate: 100 },
+        },
+      },
+      DEFAULT_INDORE_RATE_CARD,
+      'demo',
+    );
+
+    expect(s.lines.weightDeductionGrams).toBe(34_000);
+    expect(s.lines.gross).toBe(2_415_000);
+  });
 });

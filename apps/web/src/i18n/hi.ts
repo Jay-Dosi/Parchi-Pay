@@ -61,6 +61,14 @@ export interface Dict {
     missingCommodity: string;
     missingWeight: string;
     missingBhav: string;
+    missingFollowUp: {
+      farmer: string;
+      farmerAmbiguous: string;
+      newFarmer: string;
+      commodity: string;
+      weight: string;
+      bhav: string;
+    };
     bagCountNeeded: string;
     bagsUnit: string;
     addFarmer: string;
@@ -322,6 +330,14 @@ export const HI_DICT: Dict = {
     missingCommodity: 'फसल बोलिए',
     missingWeight: 'तौल बोलिए',
     missingBhav: 'भाव बोलिए',
+    missingFollowUp: {
+      farmer: 'किसान का नाम सुनाई नहीं दिया। कृपया किसान का नाम बोलिए।',
+      farmerAmbiguous: 'इस नाम के एक से ज़्यादा किसान मिले। कृपया किसान का गाँव बोलिए।',
+      newFarmer: 'किसान सूची में {name} का नाम नहीं मिला। नया किसान जोड़ने के लिए नीचे का बटन दबाइए।',
+      commodity: 'फसल का नाम सुनाई नहीं दिया। कृपया फसल का नाम बोलिए।',
+      weight: 'तौल सुनाई नहीं दी। कृपया मात्रा और इकाई बोलिए, जैसे दस क्विंटल या पचास किलो।',
+      bhav: 'भाव सुनाई नहीं दिया। कृपया प्रति क्विंटल का भाव बताइए।',
+    },
     bagCountNeeded: 'बोरी गिनती चाहिए',
     bagsUnit: 'बोरी',
     addFarmer: 'नया किसान जोड़ो',

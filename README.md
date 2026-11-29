@@ -83,7 +83,7 @@ Copy `.env.example` to `.env` if you want to override defaults. The app starts a
 1. Open the **Aaj** screen (`http://localhost:8080`).
 2. Click **Sample boli ▸** under the textarea and tap any of the 6 seeded utterances (including the headline Soyabean deal, Devanagari, Hinglish number words, Bardana bags, Carry-forward advance, and Missing-bhav flag).
 3. Or type directly into the auto-focused textarea (or dictate via Wispr Flow).
-4. In **Hisaab**, click **Load demo day (12 slips)** to populate Khata, Roj-naama, pending UPI chunks, and void/reissue history in one click.
+4. In **Hisaab**, click **Load demo day (12 slips)** to populate Khata, Roj-naama, pending UPI chunks, and void/reissue history in one click. The sample slips span five dates from two to four months before today, so today's report stays empty.
 
 ---
 

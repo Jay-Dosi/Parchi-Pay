@@ -54,10 +54,10 @@ export const DEFAULT_INDORE_RATE_CARD: RateCard = {
       key: 'bardana',
       labelHi: 'बारदाना',
       labelEn: 'Bardana',
-      enabled: false,
+      enabled: true,
       basis: 'per_bag',
       rate: 5000,
-      bearer: 'buyer',
+      bearer: 'farmer',
       order: 4,
     },
     {
