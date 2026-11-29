@@ -1,0 +1,38 @@
+:root {
+  /* surfaces */
+  --paper:       #F3EEE3;
+  --sheet:       #FBF8F1;
+  --ink:         #1C1B18;
+  --ink-2:       #4A463D;
+  --ink-3:       #6B6558;
+  --rule:        #CFC6B2;
+  --rule-strong: #1C1B18;
+
+  /* one accent: the mandi stamp */
+  --stamp:       #A62B1F;
+
+  /* semantic, sparing */
+  --ok:          #2F6B3A;
+  --warn:        #8A5A00;
+  --mark:        #E9DDB6;
+  --focus:       #1C1B18;
+
+  /* print & contrast */
+  --print-bg:    #FFFFFF;
+  --print-ink:   #000000;
+
+  /* radii & spacing */
+  --radius: 2px;
+  --radius-input: 4px;
+  --gap-1: 4px;
+  --gap-2: 8px;
+  --gap-3: 12px;
+  --gap-4: 16px;
+  --gap-6: 24px;
+  --gap-8: 32px;
+
+  /* typography */
+  --font-sans: 'IBM Plex Sans Devanagari', system-ui, -apple-system, sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
+  --font-serif: 'Noto Serif Devanagari', Georgia, serif;
+}

@@ -1,0 +1,24 @@
+{
+  "name": "parchi-pay",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/core",
+    "apps/server",
+    "apps/web"
+  ],
+  "scripts": {
+    "dev": "concurrently -n server,web \"npm run dev -w apps/server\" \"npm run dev -w apps/web\"",
+    "build": "npm run build -w packages/core && npm run build -w apps/web && npm run build -w apps/server",
+    "start": "node apps/server/dist/index.js",
+    "typecheck": "npm run typecheck -w packages/core && npm run typecheck -w apps/server && npm run typecheck -w apps/web",
+    "test": "vitest run && node scripts/check-bans.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "concurrently": "^9.1.0",
+    "typescript": "^5.7.2",
+    "vitest": "^3.0.0"
+  }
+}

@@ -1,0 +1,78 @@
+/* Print styles for A5 portrait and 58mm thermal receipts */
+
+@media print {
+  @page {
+    margin: 8mm;
+  }
+
+  body.print-a5 {
+    width: 148mm;
+  }
+
+  body.print-thermal58 {
+    width: 58mm;
+    font-size: 11px;
+  }
+
+  html,
+  body {
+    background: var(--print-bg);
+    color: var(--print-ink);
+  }
+
+  .no-print,
+  .top-bar,
+  .nav-rail,
+  .bottom-nav,
+  .sticky-mobile-actions,
+  .payout-panel,
+  .action-bar,
+  .day-strip,
+  .offline-banner {
+    display: none !important;
+  }
+
+  .app-body,
+  .main-content,
+  .aaj-grid {
+    display: block !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+
+  .slip-sheet {
+    border: 1px solid var(--print-ink);
+    background: var(--print-bg);
+    color: var(--print-ink);
+    max-width: 100%;
+    padding: 4mm;
+    page-break-inside: avoid;
+  }
+
+  .slip-stamp-void {
+    border-color: var(--print-ink);
+    color: var(--print-ink);
+    background: var(--print-bg);
+  }
+
+  body.print-thermal58 .slip-sheet {
+    border: 0;
+    padding: 2mm;
+    font-size: 11px;
+  }
+
+  body.print-thermal58 .slip-firm-heading {
+    font-size: 14px;
+  }
+
+  body.print-thermal58 .slip-qr-wrap {
+    display: none;
+  }
+
+  .ruled-table th,
+  .ruled-table td {
+    padding: 2px 4px;
+    border-bottom-color: var(--print-ink);
+    color: var(--print-ink);
+  }
+}
