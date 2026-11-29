@@ -48,7 +48,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<{
     },
   });
 
-  if (!config.isVercel) {
+  if (!config.isServerless) {
     await app.register(compress, { global: true });
   }
 
@@ -83,21 +83,15 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<{
   registerAssistRoutes(app, config);
   registerDemoRoutes(app, db, config);
 
-  if (config.isVercel) {
-    app.setNotFoundHandler((req, reply) => {
-      return reply.code(404).send({
-        error: { code: 'not_found', message: `Route ${req.url} not found` },
-      });
-    });
-    return { app, db, config };
-  }
-
-  const candidateDirs = [
-    config.webDistDir,
-    resolve(process.cwd(), 'web/dist'),
-    resolve(process.cwd(), 'apps/web/dist'),
-    resolve(import.meta.dirname, '../../web/dist'),
-  ].filter((d): d is string => Boolean(d));
+  const candidateDirs = config.isServerless
+    ? []
+    : [
+        config.webDistDir,
+        resolve(process.cwd(), 'web/dist'),
+        resolve(process.cwd(), 'apps/web/dist'),
+        resolve(import.meta.dirname, '../../web/dist'),
+        resolve(import.meta.dirname, '../../apps/web/dist'),
+      ].filter((d): d is string => Boolean(d));
 
   const webDist = candidateDirs.find((d) => existsSync(join(d, 'index.html')));
 
@@ -119,7 +113,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<{
     app.setNotFoundHandler((req, reply) => {
       if (req.url.startsWith('/api')) {
         return reply.code(404).send({
-          error: { code: 'not_found', message: 'API route not found' },
+          error: { code: 'not_found', message: `Route ${req.url} not found` },
         });
       }
       return reply
@@ -131,10 +125,15 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<{
     app.setNotFoundHandler((req, reply) => {
       if (req.url.startsWith('/api')) {
         return reply.code(404).send({
-          error: { code: 'not_found', message: 'API route not found' },
+          error: { code: 'not_found', message: `Route ${req.url} not found` },
         });
       }
-      return reply.code(404).send({ error: { code: 'no_web_dist', message: 'Web build not found' } });
+      return reply.code(404).send({
+        error: {
+          code: config.isServerless ? 'not_found' : 'no_web_dist',
+          message: config.isServerless ? `Route ${req.url} not found` : 'Web build not found',
+        },
+      });
     });
   }
 

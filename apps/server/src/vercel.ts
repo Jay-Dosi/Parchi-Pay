@@ -5,7 +5,7 @@ let appPromise: ReturnType<typeof buildApp> | null = null;
 
 async function getReadyApp() {
   if (!appPromise) {
-    appPromise = buildApp({ config: { isVercel: true } }).catch((err) => {
+    appPromise = buildApp({ config: { isVercel: true, isServerless: true } }).catch((err) => {
       appPromise = null;
       throw err;
     });

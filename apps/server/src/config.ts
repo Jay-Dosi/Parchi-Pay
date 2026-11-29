@@ -6,6 +6,7 @@ export interface ServerConfig {
   tursoDatabaseUrl: string;
   tursoAuthToken: string;
   isVercel: boolean;
+  isServerless: boolean;
   logLevel: string;
   publicBaseUrl: string;
   demoRoutesEnabled: boolean;
@@ -30,6 +31,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     tursoDatabaseUrl: env.TURSO_DATABASE_URL || env.LIBSQL_URL || '',
     tursoAuthToken: env.TURSO_AUTH_TOKEN || env.LIBSQL_AUTH_TOKEN || '',
     isVercel,
+    isServerless: false,
     logLevel: env.LOG_LEVEL || 'info',
     publicBaseUrl: env.PUBLIC_BASE_URL || defaultBase,
     demoRoutesEnabled: (env.DEMO_ROUTES_ENABLED ?? 'true').toLowerCase() === 'true',
