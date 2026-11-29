@@ -1,7 +1,18 @@
-import type Database from 'better-sqlite3';
 import { createClient, type Client, type InValue } from '@libsql/client/web';
 import { mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+
+interface LocalSqliteStatement {
+  get(...params: unknown[]): unknown;
+  all(...params: unknown[]): unknown[];
+  run(...params: unknown[]): { changes: number | bigint };
+}
+
+interface LocalSqliteDatabase {
+  exec(sql: string): void;
+  prepare(sql: string): LocalSqliteStatement;
+  close(): void;
+}
 
 export interface DbExecutor {
   exec(sql: string): Promise<void>;
@@ -18,7 +29,7 @@ export interface DbAdapter extends DbExecutor {
 class SqliteLocalAdapter implements DbAdapter {
   private txChain: Promise<unknown> = Promise.resolve();
 
-  constructor(private readonly raw: Database.Database) {}
+  constructor(private readonly raw: LocalSqliteDatabase) {}
 
   async exec(sql: string): Promise<void> {
     this.raw.exec(sql);
@@ -34,7 +45,7 @@ class SqliteLocalAdapter implements DbAdapter {
 
   async run(sql: string, params: unknown[] = []): Promise<{ changes: number }> {
     const info = this.raw.prepare(sql).run(...params);
-    return { changes: info.changes };
+    return { changes: Number(info.changes) };
   }
 
   transaction<T>(fn: (tx: DbExecutor) => Promise<T>): Promise<T> {
@@ -149,12 +160,24 @@ export async function openDatabase(
     mkdirSync(dirname(dbPath), { recursive: true });
   }
 
-  const { default: BetterSqlite3 } = await import('better-sqlite3');
-  const raw = new BetterSqlite3(dbPath);
-  if (!isMemory) {
-    raw.pragma('journal_mode = WAL');
+  const pragmas = isMemory
+    ? 'PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON;'
+    : 'PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON;';
+
+  let raw: LocalSqliteDatabase;
+  try {
+    const { default: BetterSqlite3 } = await import('better-sqlite3');
+    raw = new BetterSqlite3(dbPath) as unknown as LocalSqliteDatabase;
+  } catch {
+    // Fallback to Node's built-in node:sqlite when better-sqlite3 native bindings
+    // are not compiled for the active Node ABI (e.g. serverless Node 26).
+    const sqliteModule = 'node:sqlite';
+    const { DatabaseSync } = (await import(sqliteModule)) as {
+      DatabaseSync: new (location: string) => LocalSqliteDatabase;
+    };
+    raw = new DatabaseSync(dbPath);
   }
-  raw.pragma('synchronous = NORMAL');
-  raw.pragma('foreign_keys = ON');
+
+  raw.exec(pragmas);
   return new SqliteLocalAdapter(raw);
 }
