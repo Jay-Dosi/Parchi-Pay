@@ -8,7 +8,7 @@ import type {
   TextSpan,
 } from '../types.js';
 import { matchFarmer } from './farmerMatch.js';
-import { lookupLatinWithFuzzy } from './fuzzy.js';
+import { lookupLatinExact, lookupLatinWithFuzzy } from './fuzzy.js';
 import {
   buildCommodityMaps,
   DEVANAGARI_KEYWORD_MAP,
@@ -38,6 +38,7 @@ interface TaggedSegment {
 function matchKeywordAt(
   tokens: RawToken[],
   idx: number,
+  exactOnly = false,
 ): { canonical: CanonicalKeyword; consumed: number; confidence: Confidence; fuzzyTokens: string[] } | null {
   // Check multi-word keywords first
   for (const mw of MULTI_WORD_KEYWORDS) {
@@ -62,7 +63,9 @@ function matchKeywordAt(
 
   const tok = tokens[idx]!;
   if (/^[a-z]+$/.test(tok.norm)) {
-    const hit = lookupLatinWithFuzzy(tok.norm, LATIN_KEYWORD_ENTRIES, (k) => k);
+    const hit = exactOnly
+      ? lookupLatinExact(tok.norm, LATIN_KEYWORD_ENTRIES, (k) => k)
+      : lookupLatinWithFuzzy(tok.norm, LATIN_KEYWORD_ENTRIES, (k) => k);
     if (hit) {
       return {
         canonical: hit.value,
@@ -88,9 +91,12 @@ function matchKeywordAt(
 function matchCommodityAt(
   tok: RawToken,
   commodityMaps: ReturnType<typeof buildCommodityMaps>,
+  exactOnly = false,
 ): { commodity: string; confidence: Confidence } | null {
   if (/^[a-z]+$/.test(tok.norm)) {
-    const hit = lookupLatinWithFuzzy(tok.norm, commodityMaps.latinEntries, (c) => c);
+    const hit = exactOnly
+      ? lookupLatinExact(tok.norm, commodityMaps.latinEntries, (c) => c)
+      : lookupLatinWithFuzzy(tok.norm, commodityMaps.latinEntries, (c) => c);
     if (hit) return { commodity: hit.value, confidence: hit.confidence };
   } else {
     const deva = commodityMaps.devaMap.get(tok.norm);
@@ -137,8 +143,36 @@ export function parseDeal(rawText: string, ctx: ParseContext): ParsedDeal {
       continue;
     }
 
-    // Multi-word or single keyword?
-    const kw = matchKeywordAt(tokens, i);
+    // Commodity vs 'gram' village keyword disambiguation:
+    // "gram" followed by a non-numeric word (e.g. "gram Depalpur") is village;
+    // "gram" followed by number/end/unit (e.g. "Kailash ka gram 15 q") is commodity 'chana'.
+    if (tok.norm === 'gram') {
+      const nextTok = tokens[i + 1];
+      const nextIsVillageName =
+        nextTok && !nextTok.isNumeric && /^[a-z\u0900-\u097F]+$/i.test(nextTok.norm) && !matchKeywordAt(tokens, i + 1);
+      if (!nextIsVillageName) {
+        const commHit = matchCommodityAt(tok, commodityMaps);
+        if (commHit) {
+          segments.push({
+            startToken: i,
+            endToken: i + 1,
+            start: tok.start,
+            end: tok.end,
+            rawText: tok.raw,
+            kind: 'commodity',
+            commodity: commHit.commodity,
+            confidence: commHit.confidence,
+            fuzzyTokens: commHit.confidence === 'fuzzy' ? [tok.raw] : [],
+            confusableTokens: [],
+          });
+          i += 1;
+          continue;
+        }
+      }
+    }
+
+    // Exact pass across keyword -> commodity -> number before fuzzy DL=1 fallback
+    const kw = matchKeywordAt(tokens, i, true) ?? (!matchCommodityAt(tok, commodityMaps, true) && !parseNumberPhraseAt(tokens, i, true) ? matchKeywordAt(tokens, i, false) : null);
     if (kw) {
       const endTok = tokens[i + kw.consumed - 1]!;
       segments.push({
@@ -158,7 +192,7 @@ export function parseDeal(rawText: string, ctx: ParseContext): ParsedDeal {
     }
 
     // Commodity?
-    const comm = matchCommodityAt(tok, commodityMaps);
+    const comm = matchCommodityAt(tok, commodityMaps, true) ?? (!parseNumberPhraseAt(tokens, i, true) ? matchCommodityAt(tok, commodityMaps, false) : null);
     if (comm) {
       segments.push({
         startToken: i,
@@ -177,7 +211,7 @@ export function parseDeal(rawText: string, ctx: ParseContext): ParsedDeal {
     }
 
     // Number phrase?
-    const num = parseNumberPhraseAt(tokens, i);
+    const num = parseNumberPhraseAt(tokens, i, false);
     if (num) {
       const endTok = tokens[i + num.consumed - 1]!;
       segments.push({

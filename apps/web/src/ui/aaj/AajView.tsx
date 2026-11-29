@@ -530,7 +530,7 @@ export function AajView({
             </div>
             {supersedesTarget && (
               <span className="text-stamp" style={{ fontSize: 13 }}>
-                Reissuing {supersedesTarget.slipNo}
+                {dict.aaj.reissuingNote} {supersedesTarget.slipNo}
               </span>
             )}
           </div>
@@ -610,7 +610,7 @@ export function AajView({
           {parsed?.farmer && !effectiveFarmerId && parsed.farmer.candidates.length > 1 && (
             <div className="warnings-box" style={{ marginTop: 'var(--gap-2)' }}>
               <div>
-                {parsed.farmer.candidates.length} farmers matched "{parsed.farmer.value}":
+                {parsed.farmer.candidates.length} {dict.aaj.matchedFarmersNote} ({parsed.farmer.value})
               </div>
               <div className="farmer-disambig">
                 {parsed.farmer.candidates.map((c) => (
@@ -623,7 +623,10 @@ export function AajView({
                       setSources((s) => ({ ...s, farmer: 'voice' }));
                     }}
                   >
-                    {c.farmer.nameHi || c.farmer.nameEn} ({c.farmer.village})
+                    {(settings.uiLang === 'hi'
+                      ? c.farmer.nameHi || c.farmer.nameEn
+                      : c.farmer.nameEn || c.farmer.nameHi)}{' '}
+                    ({c.farmer.village})
                   </button>
                 ))}
               </div>
@@ -651,37 +654,37 @@ export function AajView({
             <form onSubmit={handleCreateInlineFarmer} className="inline-farmer-form">
               <input
                 type="text"
-                placeholder="नाम (हिंदी)"
+                placeholder={dict.aaj.nameHiPh}
                 value={newFarmerHi}
                 onChange={(e) => setNewFarmerHi(e.target.value)}
               />
               <input
                 type="text"
-                placeholder="Name (English)"
+                placeholder={dict.aaj.nameEnPh}
                 value={newFarmerEn}
                 onChange={(e) => setNewFarmerEn(e.target.value)}
                 required
               />
               <input
                 type="text"
-                placeholder="गाँव / Village"
+                placeholder={dict.aaj.villagePh}
                 value={newFarmerVillage}
                 onChange={(e) => setNewFarmerVillage(e.target.value)}
               />
               <input
                 type="text"
-                placeholder="Phone"
+                placeholder={dict.aaj.phonePh}
                 value={newFarmerPhone}
                 onChange={(e) => setNewFarmerPhone(e.target.value)}
               />
               <input
                 type="text"
-                placeholder="UPI VPA (name@upi)"
+                placeholder={dict.aaj.vpaPh}
                 value={newFarmerVpa}
                 onChange={(e) => setNewFarmerVpa(e.target.value)}
               />
               <button type="submit" className="btn-primary btn-sm">
-                Save farmer
+                {dict.aaj.saveFarmer}
               </button>
             </form>
           )}
@@ -713,14 +716,14 @@ export function AajView({
                           onClick={handleRunAiAssist}
                           disabled={aiBusy}
                         >
-                          {aiBusy ? '…' : 'Send'}
+                          {aiBusy ? '…' : dict.common.send}
                         </button>
                         <button
                           type="button"
                           className="btn-ghost btn-sm"
                           onClick={() => setAiConfirmNotice(false)}
                         >
-                          Cancel
+                          {dict.common.cancel}
                         </button>
                       </div>
                     </div>
@@ -728,7 +731,7 @@ export function AajView({
                   {aiError && <div className="label-en">{aiError}</div>}
                   {aiSuggestion && (
                     <div className="warnings-box">
-                      <div className="label-en">{dict.aaj.srcAi}: tap to apply</div>
+                      <div className="label-en">{dict.aaj.aiTapToApply}</div>
                       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--gap-1)', marginTop: 'var(--gap-1)' }}>
                         {aiSuggestion.commodity && (
                           <button
@@ -1044,7 +1047,7 @@ export function AajView({
       <section className="day-strip no-print" aria-label="Today's slips">
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 'var(--gap-2)' }}>
           <strong>{dict.aaj.todaySlips}</strong>
-          <span className="label-en">Click any slip to view / reprint</span>
+          <span className="label-en">{dict.aaj.todaySlipsHint}</span>
         </div>
 
         {todaySettlements.length === 0 ? (
@@ -1066,6 +1069,7 @@ export function AajView({
             <tbody>
               {todaySettlements.map((s) => {
                 const f = farmers.find((x) => x.id === s.farmerId);
+                const fName = settings.uiLang === 'hi' ? f?.nameHi || f?.nameEn : f?.nameEn || f?.nameHi;
                 return (
                   <tr key={s.id}>
                     <td className="mono">
@@ -1078,15 +1082,15 @@ export function AajView({
                         {s.slipNo}
                       </button>
                     </td>
-                    <td>{f?.nameHi || f?.nameEn || s.farmerId}</td>
+                    <td>{fName || s.farmerId}</td>
                     <td className="num">{formatINR(s.payable, { showDecimals: false })}</td>
                     <td className="num">
                       {s.status === 'void' ? (
-                        <span className="text-stamp">VOID</span>
+                        <span className="text-stamp">{dict.aaj.voidTag}</span>
                       ) : s.pendingChunks > 0 ? (
-                        <span className="text-warn">UPI {s.pendingChunks} baaki</span>
+                        <span className="text-warn">UPI {s.pendingChunks} {dict.aaj.upiPendingTag}</span>
                       ) : (
-                        <span className="text-ok">Paid</span>
+                        <span className="text-ok">{dict.aaj.paidTag}</span>
                       )}
                     </td>
                   </tr>

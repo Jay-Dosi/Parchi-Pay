@@ -74,7 +74,7 @@ export interface FuzzyLookupEntry<T> {
  * 3) If raw word length >= 5, unique Damerau-Levenshtein distance 1 match on normKey -> confidence 'fuzzy'.
  * 4) Never fuzzy-match words <= 4 letters. If two distinct values tie at DL=1, return null.
  */
-export function lookupLatinWithFuzzy<T>(
+export function lookupLatinExact<T>(
   rawWord: string,
   entries: FuzzyLookupEntry<T>[],
   valueKey: (v: T) => string,
@@ -82,14 +82,12 @@ export function lookupLatinWithFuzzy<T>(
   const lower = rawWord.toLowerCase();
   if (!/^[a-z]+$/.test(lower)) return null;
 
-  // 1. Exact raw match
   for (const e of entries) {
     if (e.rawKey === lower) {
       return { value: e.value, confidence: 'exact' };
     }
   }
 
-  // 2. Normalised spelling match
   const norm = normaliseLatinSpelling(lower);
   const normMatches = new Map<string, T>();
   for (const e of entries) {
@@ -101,12 +99,23 @@ export function lookupLatinWithFuzzy<T>(
     const [val] = normMatches.values();
     return { value: val!, confidence: 'fuzzy' };
   }
+  return null;
+}
 
-  // 3. Damerau-Levenshtein distance 1 for words >= 5 letters
-  if (lower.length < 5) {
+export function lookupLatinWithFuzzy<T>(
+  rawWord: string,
+  entries: FuzzyLookupEntry<T>[],
+  valueKey: (v: T) => string,
+): { value: T; confidence: Confidence } | null {
+  const exactOrNorm = lookupLatinExact(rawWord, entries, valueKey);
+  if (exactOrNorm) return exactOrNorm;
+
+  const lower = rawWord.toLowerCase();
+  if (!/^[a-z]+$/.test(lower) || lower.length < 5) {
     return null;
   }
 
+  const norm = normaliseLatinSpelling(lower);
   const dlMatches = new Map<string, T>();
   for (const e of entries) {
     if (Math.abs(e.normKey.length - norm.length) > 1) continue;

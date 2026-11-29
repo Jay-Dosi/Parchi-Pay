@@ -63,13 +63,14 @@ export function App() {
     void loadBootstrap();
   }, [loadBootstrap]);
 
-  // Apply print size class to <body> so @media print respects Settings.slipSize
+  // Apply print size class to <body> and lang attribute to <html>
   useEffect(() => {
+    document.documentElement.lang = boot.settings.uiLang;
     document.body.classList.remove('print-a5', 'print-thermal58');
     document.body.classList.add(
       boot.settings.slipSize === 'thermal58' ? 'print-thermal58' : 'print-a5',
     );
-  }, [boot.settings.slipSize]);
+  }, [boot.settings.slipSize, boot.settings.uiLang]);
 
   // Periodic lightweight connectivity check when unreachable
   useEffect(() => {
@@ -232,7 +233,7 @@ export function App() {
         />
       )}
 
-      {route.name === 'verify' && <VerifyView />}
+      {route.name === 'verify' && <VerifyView uiLang={boot.settings.uiLang} />}
     </AppShell>
   );
 }

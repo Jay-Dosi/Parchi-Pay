@@ -7,6 +7,7 @@ import {
   type UpiSplitStrategy,
 } from '@parchi/core';
 import { api } from '../../api.js';
+import { getDict } from '../../i18n/index.js';
 import { navigate } from '../../router.js';
 import { PrintIcon } from '../components/Icons.js';
 import { VerifyView } from '../verify/VerifyView.js';
@@ -26,6 +27,7 @@ export function HisaabView({
   onSettingsSaved,
   onDataReloadNeeded,
 }: HisaabViewProps) {
+  const dict = getDict(settings.uiLang);
   const [date, setDate] = useState(today);
   const [report, setReport] = useState<Awaited<ReturnType<typeof api.getDayReport>> | null>(null);
   const [utterances, setUtterances] = useState<Array<{ id: string; at: string; text: string }>>([]);
@@ -48,11 +50,11 @@ export function HisaabView({
 
   async function handleSaveSettings(e: React.FormEvent) {
     e.preventDefault();
-    setBusyMsg('Saving…');
+    setBusyMsg(dict.hisaab.saving);
     try {
       const saved = await api.saveSettings(settingsDraft);
       onSettingsSaved(saved);
-      setBusyMsg('Settings saved.');
+      setBusyMsg(dict.hisaab.settingsSaved);
     } finally {
       window.setTimeout(() => setBusyMsg(''), 2500);
     }
@@ -81,34 +83,33 @@ export function HisaabView({
   }
 
   async function handleSeedDemo() {
-    setBusyMsg('Seeding demo day…');
+    setBusyMsg('…');
     await api.seedDemoDay();
     onDataReloadNeeded();
     await loadDay(date);
-    setBusyMsg('Loaded 12 demo slips.');
+    setBusyMsg('12 demo slips loaded.');
   }
 
   async function handleResetDemo() {
-    setBusyMsg('Resetting…');
+    setBusyMsg('…');
     await api.resetDemo();
     onDataReloadNeeded();
     await loadDay(date);
-    setBusyMsg('Database reset to fresh seed.');
+    setBusyMsg('Database reset.');
   }
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--gap-4)' }}>
-      {/* Roj-naama */}
-      <section className="panel" aria-label="Roj-naama day summary">
+      <section className="panel" aria-label={dict.hisaab.rojNaamaTitle}>
         <div className="panel-header">
           <div>
-            <span className="label-hi">रोजनामा / Roj-naama</span>
-            <div className="label-en">Daily settlement summary &amp; day book</div>
+            <span className="label-hi">{dict.hisaab.rojNaamaTitle}</span>
+            <div className="label-en">{dict.hisaab.rojNaamaSub}</div>
           </div>
           <div className="no-print" style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--gap-2)', alignItems: 'center' }}>
             <input type="date" aria-label="Report date" value={date} onChange={(e) => setDate(e.target.value)} />
             <button type="button" className="btn-secondary btn-sm" onClick={() => window.print()}>
-              <PrintIcon /> Print
+              <PrintIcon /> {dict.common.print}
             </button>
             <a
               href={`/api/export/settlements.csv?from=${encodeURIComponent(date)}&to=${encodeURIComponent(date)}`}
@@ -126,7 +127,7 @@ export function HisaabView({
                 fontWeight: 600,
               }}
             >
-              Slips CSV
+              {dict.hisaab.slipsCsv}
             </a>
             <a
               href={`/api/export/ledger.csv?from=${encodeURIComponent(date)}&to=${encodeURIComponent(date)}`}
@@ -144,7 +145,7 @@ export function HisaabView({
                 fontWeight: 600,
               }}
             >
-              Ledger CSV
+              {dict.hisaab.ledgerCsv}
             </a>
           </div>
         </div>
@@ -154,21 +155,23 @@ export function HisaabView({
             <table className="ruled-table">
               <thead>
                 <tr>
-                  <th>पर्ची नं.</th>
-                  <th>किसान / Farmer</th>
-                  <th>फसल / Produce</th>
-                  <th className="num">तौल / Weight</th>
-                  <th className="num">कुल रकम / Gross</th>
-                  <th className="num">कटौती / Ded.</th>
-                  <th className="num">नकद / Cash</th>
-                  <th className="num">देय / Payable</th>
-                  <th className="num">स्थिति</th>
+                  <th>{dict.hisaab.colSlipNo}</th>
+                  <th>{dict.hisaab.colFarmer}</th>
+                  <th>{dict.hisaab.colProduce}</th>
+                  <th className="num">{dict.hisaab.colWeight}</th>
+                  <th className="num">{dict.hisaab.colGross}</th>
+                  <th className="num">{dict.hisaab.colDed}</th>
+                  <th className="num">{dict.hisaab.colCash}</th>
+                  <th className="num">{dict.hisaab.colPayable}</th>
+                  <th className="num">{dict.hisaab.colStatus}</th>
                 </tr>
               </thead>
               <tbody>
                 {report.settlements.length === 0 ? (
                   <tr>
-                    <td colSpan={9} className="text-muted">No slips on {date}.</td>
+                    <td colSpan={9} className="text-muted">
+                      {dict.hisaab.noSlipsOnDate} ({date})
+                    </td>
                   </tr>
                 ) : (
                   report.settlements.map((s) => (
@@ -183,7 +186,7 @@ export function HisaabView({
                           {s.slipNo}
                         </button>
                       </td>
-                      <td>{s.farmerNameHi || s.farmerNameEn}</td>
+                      <td>{settings.uiLang === 'hi' ? s.farmerNameHi || s.farmerNameEn : s.farmerNameEn || s.farmerNameHi}</td>
                       <td>{s.commodity}</td>
                       <td className="num">{formatWeightEn(s.inputs.grams)}</td>
                       <td className="num">{formatINR(s.lines.gross, { showSymbol: false })}</td>
@@ -191,14 +194,19 @@ export function HisaabView({
                       <td className="num">{formatINR(s.lines.cashPaid, { showSymbol: false })}</td>
                       <td className="num">{formatINR(s.lines.payable)}</td>
                       <td className="num">
-                        {s.status === 'void' ? <span className="text-stamp">VOID</span> : <span className="text-ok">OK</span>}
+                        {s.status === 'void' ? (
+                          <span className="text-stamp">{dict.aaj.voidTag}</span>
+                        ) : (
+                          <span className="text-ok">OK</span>
+                        )}
                       </td>
                     </tr>
                   ))
                 )}
                 <tr className="row-total">
                   <td colSpan={3}>
-                    कुल ({report.counts.confirmed} valid, {report.counts.voided} void)
+                    {dict.hisaab.totalWord} ({report.counts.confirmed} {dict.hisaab.validWord},{' '}
+                    {report.counts.voided} {dict.hisaab.voidWord})
                   </td>
                   <td className="num">{formatWeightEn(report.totals.grams)}</td>
                   <td className="num">{formatINR(report.totals.gross, { showSymbol: false })}</td>
@@ -210,10 +218,9 @@ export function HisaabView({
               </tbody>
             </table>
 
-            {/* Day book summary & head totals */}
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 'var(--gap-4)', marginTop: 'var(--gap-4)' }}>
               <div>
-                <strong>रोकड़ व खाते / Day-book Summary</strong>
+                <strong>{dict.hisaab.dayBookTitle}</strong>
                 <table className="ruled-table">
                   <tbody>
                     {Object.entries(report.dayBookSummary).map(([acc, v]) => (
@@ -227,9 +234,11 @@ export function HisaabView({
               </div>
 
               <div>
-                <strong>बाकी UPI किश्तें / Pending Payouts ({report.pendingChunks.length})</strong>
+                <strong>
+                  {dict.hisaab.pendingPayoutsTitle} ({report.pendingChunks.length})
+                </strong>
                 {report.pendingChunks.length === 0 ? (
-                  <p className="text-muted">None pending.</p>
+                  <p className="text-muted">{dict.hisaab.nonePending}</p>
                 ) : (
                   <table className="ruled-table">
                     <tbody>
@@ -258,47 +267,46 @@ export function HisaabView({
         )}
       </section>
 
-      {/* Settings */}
       <form onSubmit={handleSaveSettings} className="panel no-print">
         <div className="panel-header">
-          <span className="label-hi">सेटिंग्स / Settings</span>
-          <button type="submit" className="btn-primary btn-sm">Save settings</button>
+          <span className="label-hi">{dict.hisaab.settingsTitle}</span>
+          <button type="submit" className="btn-primary btn-sm">{dict.hisaab.saveSettings}</button>
         </div>
 
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 'var(--gap-3)' }}>
           <label>
-            <div className="label-en">Firm name (Hindi)</div>
+            <div className="label-en">{dict.hisaab.firmNameHi}</div>
             <input type="text" value={settingsDraft.firmNameHi} onChange={(e) => setSettingsDraft({ ...settingsDraft, firmNameHi: e.target.value })} />
           </label>
           <label>
-            <div className="label-en">Firm name (English)</div>
+            <div className="label-en">{dict.hisaab.firmNameEn}</div>
             <input type="text" value={settingsDraft.firmNameEn} onChange={(e) => setSettingsDraft({ ...settingsDraft, firmNameEn: e.target.value })} />
           </label>
           <label>
-            <div className="label-en">Proprietor</div>
+            <div className="label-en">{dict.hisaab.proprietor}</div>
             <input type="text" value={settingsDraft.proprietor} onChange={(e) => setSettingsDraft({ ...settingsDraft, proprietor: e.target.value })} />
           </label>
           <label>
-            <div className="label-en">Licence No.</div>
+            <div className="label-en">{dict.hisaab.licenceNo}</div>
             <input type="text" value={settingsDraft.licenceNo} onChange={(e) => setSettingsDraft({ ...settingsDraft, licenceNo: e.target.value })} />
           </label>
           <label>
-            <div className="label-en">Mandi (Hindi)</div>
+            <div className="label-en">{dict.hisaab.mandiHi}</div>
             <input type="text" value={settingsDraft.mandiNameHi} onChange={(e) => setSettingsDraft({ ...settingsDraft, mandiNameHi: e.target.value })} />
           </label>
           <label>
-            <div className="label-en">Mandi (English)</div>
+            <div className="label-en">{dict.hisaab.mandiEn}</div>
             <input type="text" value={settingsDraft.mandiNameEn} onChange={(e) => setSettingsDraft({ ...settingsDraft, mandiNameEn: e.target.value })} />
           </label>
           <label>
-            <div className="label-en">Slip print size</div>
+            <div className="label-en">{dict.hisaab.slipSize}</div>
             <select value={settingsDraft.slipSize} onChange={(e) => setSettingsDraft({ ...settingsDraft, slipSize: e.target.value as 'a5' | 'thermal58' })}>
-              <option value="a5">A5 portrait</option>
-              <option value="thermal58">58 mm thermal</option>
+              <option value="a5">{dict.hisaab.slipA5}</option>
+              <option value="thermal58">{dict.hisaab.slipThermal58}</option>
             </select>
           </label>
           <label>
-            <div className="label-en">UPI per-txn cap (₹)</div>
+            <div className="label-en">{dict.hisaab.upiCap}</div>
             <input
               type="text"
               inputMode="decimal"
@@ -310,7 +318,7 @@ export function HisaabView({
             />
           </label>
           <label>
-            <div className="label-en">Daily UPI cap (₹)</div>
+            <div className="label-en">{dict.hisaab.dailyUpiCap}</div>
             <input
               type="text"
               inputMode="decimal"
@@ -324,53 +332,52 @@ export function HisaabView({
             />
           </label>
           <label>
-            <div className="label-en">UPI split strategy</div>
+            <div className="label-en">{dict.hisaab.upiSplit}</div>
             <select value={settingsDraft.upiSplit} onChange={(e) => setSettingsDraft({ ...settingsDraft, upiSplit: e.target.value as UpiSplitStrategy })}>
-              <option value="greedy">Greedy (max cap first)</option>
-              <option value="equal">Equal chunks</option>
+              <option value="greedy">{dict.hisaab.splitGreedy}</option>
+              <option value="equal">{dict.hisaab.splitEqual}</option>
             </select>
           </label>
           <label>
-            <div className="label-en">Confirm step</div>
+            <div className="label-en">{dict.hisaab.confirmStep}</div>
             <select value={settingsDraft.confirmStep} onChange={(e) => setSettingsDraft({ ...settingsDraft, confirmStep: e.target.value as 'off' | 'risky' | 'always' })}>
-              <option value="risky">Risky (when warnings active)</option>
-              <option value="always">Always</option>
-              <option value="off">Off</option>
+              <option value="risky">{dict.hisaab.confirmRisky}</option>
+              <option value="always">{dict.hisaab.confirmAlways}</option>
+              <option value="off">{dict.hisaab.confirmOff}</option>
             </select>
           </label>
           <label>
-            <div className="label-en">Compliance profile</div>
+            <div className="label-en">{dict.hisaab.profile}</div>
             <select value={settingsDraft.profile} onChange={(e) => setSettingsDraft({ ...settingsDraft, profile: e.target.value as ProfileId })}>
-              <option value="demo">Demo (illustrative)</option>
-              <option value="mp">MP (aadhat buyer-borne)</option>
+              <option value="demo">{dict.hisaab.profileDemo}</option>
+              <option value="mp">{dict.hisaab.profileMp}</option>
             </select>
           </label>
         </div>
       </form>
 
-      {/* Verify, Backup/Restore, Demo & Utterance log */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 'var(--gap-4)' }} className="no-print">
-        <VerifyView />
+        <VerifyView uiLang={settings.uiLang} />
 
-        <section className="panel" aria-label="Backup, demo and utterance log">
+        <section className="panel" aria-label={dict.hisaab.backupTitle}>
           <div className="panel-header">
-            <span className="label-hi">बैकअप व डेमो / Backup &amp; Demo</span>
+            <span className="label-hi">{dict.hisaab.backupTitle}</span>
           </div>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--gap-2)', marginBottom: 'var(--gap-3)' }}>
             <button type="button" className="btn-secondary" onClick={handleDownloadBackup}>
-              Download JSON Backup
+              {dict.hisaab.downloadBackup}
             </button>
             <label className="btn-secondary" style={{ display: 'inline-flex', alignItems: 'center', padding: '8px 12px', border: '1px solid var(--ink)', borderRadius: 'var(--radius)', cursor: 'pointer' }}>
-              Restore JSON
+              {dict.hisaab.restoreBackup}
               <input type="file" accept="application/json" onChange={handleRestoreFile} className="sr-only" />
             </label>
             {demoRoutesEnabled && (
               <>
                 <button type="button" className="btn-primary" onClick={handleSeedDemo}>
-                  Load demo day (12 slips)
+                  {dict.hisaab.loadDemoDay}
                 </button>
                 <button type="button" className="btn-danger" onClick={handleResetDemo}>
-                  Reset data
+                  {dict.hisaab.resetData}
                 </button>
               </>
             )}
@@ -378,10 +385,10 @@ export function HisaabView({
           {busyMsg && <p className="text-ok">{busyMsg}</p>}
 
           <div className="panel-header" style={{ marginTop: 'var(--gap-3)' }}>
-            <span className="label-hi">आज की अंतिम 20 बोलियाँ / Last 20 Utterances</span>
+            <span className="label-hi">{dict.hisaab.utterancesTitle}</span>
           </div>
           {utterances.length === 0 ? (
-            <p className="text-muted">No utterances logged today.</p>
+            <p className="text-muted">{dict.hisaab.noUtterances}</p>
           ) : (
             <ul style={{ margin: 0, paddingLeft: 18, fontSize: 13 }}>
               {utterances.map((u) => (

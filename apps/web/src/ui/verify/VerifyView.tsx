@@ -1,8 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import { formatINR, formatWeightEn } from '@parchi/core';
 import { api } from '../../api.js';
+import { getDict } from '../../i18n/index.js';
 
-export function VerifyView() {
+interface VerifyViewProps {
+  uiLang: 'hi' | 'en';
+}
+
+export function VerifyView({ uiLang }: VerifyViewProps) {
+  const dict = getDict(uiLang);
   const [slipNo, setSlipNo] = useState('');
   const [code, setCode] = useState('');
   const [result, setResult] = useState<{
@@ -49,17 +55,17 @@ export function VerifyView() {
   }
 
   return (
-    <section className="panel" style={{ maxWidth: 560 }} aria-label="Verify slip">
+    <section className="panel" style={{ maxWidth: 560 }} aria-label={dict.verify.title}>
       <div className="panel-header">
         <div>
-          <span className="label-hi">पर्ची सत्यापन / Verify Slip</span>
-          <div className="label-en">SHA-256 verification against stored settlement</div>
+          <span className="label-hi">{dict.verify.title}</span>
+          <div className="label-en">{dict.verify.sub}</div>
         </div>
       </div>
 
       <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--gap-3)' }}>
         <label>
-          <div className="label-en">पर्ची नं. / Slip No.</div>
+          <div className="label-en">{dict.verify.slipNoLabel}</div>
           <input
             type="text"
             value={slipNo}
@@ -70,7 +76,7 @@ export function VerifyView() {
           />
         </label>
         <label>
-          <div className="label-en">सत्यापन कोड / Verify Code (8 hex)</div>
+          <div className="label-en">{dict.verify.codeLabel}</div>
           <input
             type="text"
             value={code}
@@ -81,7 +87,7 @@ export function VerifyView() {
           />
         </label>
         <button type="submit" className="btn-primary" disabled={loading}>
-          {loading ? '…' : 'Verify / जाँचें'}
+          {loading ? '…' : dict.verify.submit}
         </button>
       </form>
 
@@ -93,7 +99,9 @@ export function VerifyView() {
         >
           {result.valid ? (
             <div>
-              <strong className="text-ok">VALID / सत्यापित ({result.status})</strong>
+              <strong className="text-ok">
+                {dict.verify.validStatus} ({result.status})
+              </strong>
               <div className="mono" style={{ marginTop: 'var(--gap-1)' }}>
                 Date: {result.mandiDate} · {result.commodity} ·{' '}
                 {result.grams ? formatWeightEn(result.grams) : ''} · Gross{' '}
@@ -103,7 +111,7 @@ export function VerifyView() {
             </div>
           ) : (
             <div>
-              <strong>INVALID / मेल नहीं खाया</strong> ({result.mismatch})
+              <strong>{dict.verify.invalidStatus}</strong> ({result.mismatch})
             </div>
           )}
         </div>

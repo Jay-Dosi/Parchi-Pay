@@ -360,7 +360,7 @@ export function SlipView({
               type="text"
               value={voidReason}
               onChange={(e) => setVoidReason(e.target.value)}
-              placeholder="e.g. Bhav galat tha"
+              placeholder={dict.slip.voidReasonPh}
               required
             />
           </label>

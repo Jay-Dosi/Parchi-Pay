@@ -59,7 +59,7 @@ export function SlipRouteView({
       <div className="panel">
         <p className="text-stamp">{error}</p>
         <button type="button" className="btn-secondary" onClick={() => navigate({ name: 'aaj' })}>
-          Back to Aaj
+          {settings.uiLang === 'hi' ? 'आज पर वापस जाएँ' : 'Back to Today'}
         </button>
       </div>
     );

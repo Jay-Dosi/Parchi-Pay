@@ -160,9 +160,9 @@ export const ReviewTable = React.memo(function ReviewTable({
     <table className="ruled-table" aria-live="polite">
       <thead>
         <tr>
-          <th>मद / Item</th>
-          <th>विवरण / Tag</th>
-          <th className="num">राशि / Amount</th>
+          <th>{dict.aaj.colItem}</th>
+          <th>{dict.aaj.colDetails}</th>
+          <th className="num">{dict.aaj.colAmount}</th>
         </tr>
       </thead>
       <tbody>
@@ -181,10 +181,10 @@ export const ReviewTable = React.memo(function ReviewTable({
                 onBlur={() => setEditingField(null)}
                 autoFocus
               >
-                <option value="">-- चुनें / Select --</option>
+                <option value="">{dict.aaj.selectFarmer}</option>
                 {farmers.map((f) => (
                   <option key={f.id} value={f.id}>
-                    {f.nameHi || f.nameEn} ({f.village})
+                    {uiLang === 'hi' ? f.nameHi || f.nameEn : f.nameEn || f.nameHi} ({f.village})
                   </option>
                 ))}
               </select>
@@ -196,7 +196,9 @@ export const ReviewTable = React.memo(function ReviewTable({
               >
                 {selectedFarmer ? (
                   <span>
-                    {selectedFarmer.nameHi || selectedFarmer.nameEn}
+                    {uiLang === 'hi'
+                      ? selectedFarmer.nameHi || selectedFarmer.nameEn
+                      : selectedFarmer.nameEn || selectedFarmer.nameHi}
                     {selectedFarmer.village ? `, ${selectedFarmer.village}` : ''}{' '}
                     <span className="source-tag">{sourceLabel(sources.farmer, dict)}</span>
                   </span>
@@ -223,10 +225,10 @@ export const ReviewTable = React.memo(function ReviewTable({
                 onBlur={() => setEditingField(null)}
                 autoFocus
               >
-                <option value="">-- फसल --</option>
+                <option value="">{dict.aaj.selectCommodity}</option>
                 {commodities.map((c) => (
                   <option key={c.key} value={c.key}>
-                    {c.labelHi} / {c.labelEn}
+                    {uiLang === 'hi' ? `${c.labelHi} / ${c.labelEn}` : c.labelEn}
                   </option>
                 ))}
               </select>
@@ -239,7 +241,7 @@ export const ReviewTable = React.memo(function ReviewTable({
               >
                 {commObj ? (
                   <span>
-                    {commObj.labelHi} ({commObj.labelEn}){' '}
+                    {uiLang === 'hi' ? `${commObj.labelHi} (${commObj.labelEn})` : commObj.labelEn}{' '}
                     <span className="source-tag">{sourceLabel(sources.commodity, dict)}</span>
                   </span>
                 ) : (
@@ -337,7 +339,13 @@ export const ReviewTable = React.memo(function ReviewTable({
         {settlement?.lines.deductions.map((d) => (
           <tr key={d.key} className={d.key === 'bardana' && bagFlag ? 'row-missing' : ''}>
             <td>
-              {d.labelHi} <span className="label-en">{d.labelEn}</span>
+              {uiLang === 'hi' ? (
+                <>
+                  {d.labelHi} <span className="label-en">{d.labelEn}</span>
+                </>
+              ) : (
+                d.labelEn
+              )}
               {d.key === 'bardana' && (
                 <span style={{ marginLeft: 'var(--gap-2)' }}>
                   {editingField === 'bags' ? (
@@ -359,7 +367,7 @@ export const ReviewTable = React.memo(function ReviewTable({
                       style={{ minHeight: 32, padding: '2px 8px', fontSize: 12 }}
                       onClick={() => startEdit('bags', bags !== undefined ? String(bags) : '')}
                     >
-                      {bags !== undefined ? `${bags} bori` : dict.aaj.bagCountNeeded}
+                      {bags !== undefined ? `${bags} ${dict.aaj.bagsUnit}` : dict.aaj.bagCountNeeded}
                     </button>
                   )}
                 </span>
@@ -408,7 +416,8 @@ export const ReviewTable = React.memo(function ReviewTable({
         {settlement?.lines.buyerCharges.map((bc) => (
           <tr key={`buyer_${bc.key}`}>
             <td>
-              {bc.labelHi} <span className="label-en">({dict.slip.mpBuyerInfo})</span>
+              {uiLang === 'hi' ? bc.labelHi : bc.labelEn}{' '}
+              <span className="label-en">({dict.slip.mpBuyerInfo})</span>
             </td>
             <td>
               <span className="mono">{bc.basisText}</span>

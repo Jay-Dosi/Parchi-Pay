@@ -91,10 +91,11 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<{
     await app.register(fastifyStatic, {
       root: webDist,
       wildcard: false,
-      setHeaders: (res, path) => {
-        if (path.includes(`${join('assets', '')}`) || /[.-][a-f0-9]{8,}\./i.test(path)) {
+      cacheControl: false,
+      setHeaders: (res, filePath) => {
+        if (filePath.includes(`${join('assets', '')}`) || /[.-][A-Za-z0-9_-]{8,}\./.test(filePath)) {
           res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
-        } else if (path.endsWith('index.html')) {
+        } else if (filePath.endsWith('index.html')) {
           res.setHeader('Cache-Control', 'no-cache');
         }
       },

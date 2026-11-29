@@ -113,38 +113,35 @@ export function PayoutPanel({
     <section className="payout-panel no-print" aria-label="Payout">
       <div className="panel-header">
         <div>
-          <span className="label-hi">भुगतान पैनल / Payout</span>
+          <span className="label-hi">{dict.slip.payoutTitle}</span>
           <div className="label-en">
-            {settings.upiSplit === 'equal' ? 'Equal split' : 'Greedy split'} · Cap{' '}
-            {formatINR(settings.upiCapPaise, { showDecimals: false })}
+            {settings.upiSplit === 'equal' ? dict.slip.equalSplit : dict.slip.greedySplit} ·{' '}
+            {dict.slip.capLabel} {formatINR(settings.upiCapPaise, { showDecimals: false })}
           </div>
         </div>
         <div className="num">
-          <div className="label-en">Remaining payable</div>
+          <div className="label-en">{dict.slip.remainingPayable}</div>
           <strong className="mono">{formatINR(remaining)}</strong>
         </div>
       </div>
 
       {settlement.lines.carryForward > 0 && (
         <div className="warnings-box is-stamp">
-          {settings.uiLang === 'hi'
-            ? `नकद अग्रिम ज़्यादा है — किसान पर बाकी: ${formatINR(settlement.lines.carryForward)}`
-            : `Carry-forward balance owed by farmer: ${formatINR(settlement.lines.carryForward)}`}
+          {dict.slip.carryForwardMsg} {formatINR(settlement.lines.carryForward)}
         </div>
       )}
 
       {dailyExceeded && (
         <div className="warnings-box">
-          {settings.uiLang === 'hi'
-            ? `आज का कुल UPI (${formatINR(todayUpiTotalPaise, { showDecimals: false })}) दैनिक सीमा (${formatINR(settings.dailyUpiCapPaise!, { showDecimals: false })}) से अधिक है। किसी किश्त को Bank (NEFT/IMPS/RTGS) या Cash में बदलें।`
-            : `Today's UPI (${formatINR(todayUpiTotalPaise, { showDecimals: false })}) exceeds daily cap (${formatINR(settings.dailyUpiCapPaise!, { showDecimals: false })}). Switch a chunk to Bank or Cash.`}
+          {dict.slip.dailyCapWarning} ({formatINR(todayUpiTotalPaise, { showDecimals: false })} /{' '}
+          {formatINR(settings.dailyUpiCapPaise!, { showDecimals: false })})
         </div>
       )}
 
       {farmer && !farmer.upiVpa && chunks.some((c) => c.channel === 'upi') && (
         <form onSubmit={handleSaveVpa} className="inline-farmer-form">
           <label>
-            <span className="label-en">Farmer UPI VPA missing — add to enable UPI links &amp; QR</span>
+            <span className="label-en">{dict.slip.missingVpaNote}</span>
             <input
               type="text"
               value={vpaInput}
@@ -153,7 +150,7 @@ export function PayoutPanel({
             />
           </label>
           <button type="submit" className="btn-secondary" disabled={savingVpa || !vpaInput.trim()}>
-            {savingVpa ? '…' : 'Save VPA'}
+            {savingVpa ? '…' : dict.slip.saveVpa}
           </button>
         </form>
       )}
@@ -204,7 +201,7 @@ export function PayoutPanel({
 
                   <input
                     type="text"
-                    placeholder="UTR / note (optional)"
+                    placeholder={dict.slip.utrPlaceholder}
                     value={utrInputs[chunk.id] ?? chunk.utr ?? ''}
                     onChange={(e) =>
                       setUtrInputs((prev) => ({ ...prev, [chunk.id]: e.target.value }))
@@ -242,7 +239,7 @@ export function PayoutPanel({
                         fontWeight: 600,
                       }}
                     >
-                      Open UPI
+                      {dict.slip.openUpi}
                     </a>
                   )}
                 </div>

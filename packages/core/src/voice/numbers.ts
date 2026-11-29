@@ -1,5 +1,5 @@
 import type { Confidence } from '../types.js';
-import { lookupLatinWithFuzzy, normaliseLatinSpelling, type FuzzyLookupEntry } from './fuzzy.js';
+import { lookupLatinExact, lookupLatinWithFuzzy, normaliseLatinSpelling, type FuzzyLookupEntry } from './fuzzy.js';
 import type { RawToken } from './normalise.js';
 import {
   CONFUSABLE_WORDS,
@@ -62,7 +62,7 @@ type NumberAtom =
   | { kind: 'mult'; value: number; confidence: Confidence; confusable?: string }
   | { kind: 'frac'; entry: FractionWordEntry; confidence: Confidence };
 
-function classifyNumberToken(tok: RawToken): NumberAtom | null {
+function classifyNumberToken(tok: RawToken, exactOnly = false): NumberAtom | null {
   if (tok.isNumeric && tok.numericValue !== undefined) {
     return { kind: 'num', value: tok.numericValue, confidence: 'exact' };
   }
@@ -71,6 +71,23 @@ function classifyNumberToken(tok: RawToken): NumberAtom | null {
   if (/^[a-z]+$/.test(w)) {
     const confusable = CONFUSABLE_WORDS.has(w) ? w : undefined;
 
+    // Pass 1: exact/normalised match across all number tables before fuzzy DL=1
+    const fracExact = lookupLatinExact(w, LATIN_FRAC_ENTRIES, (e) => e.latin[0]!);
+    if (fracExact) {
+      return { kind: 'frac', entry: fracExact.value, confidence: fracExact.confidence };
+    }
+    const multExact = lookupLatinExact(w, LATIN_MULT_ENTRIES, (v) => String(v));
+    if (multExact) {
+      return { kind: 'mult', value: multExact.value, confidence: multExact.confidence, confusable };
+    }
+    const numExact = lookupLatinExact(w, LATIN_NUM_ENTRIES, (v) => String(v));
+    if (numExact) {
+      return { kind: 'num', value: numExact.value, confidence: numExact.confidence, confusable };
+    }
+
+    if (exactOnly) return null;
+
+    // Pass 2: fuzzy DL=1 fallback
     const frac = lookupLatinWithFuzzy(w, LATIN_FRAC_ENTRIES, (e) => e.latin[0]!);
     if (frac) {
       return { kind: 'frac', entry: frac.value, confidence: frac.confidence };
@@ -114,7 +131,11 @@ export interface ParsedNumberPhrase {
  * - fractions: dedh (1.5), dhai (2.5), aadha (0.5), sava X (X+0.25), saade X (X+0.5), paune X (X-0.25)
  * - mixed: "4 hazaar", "chaar hazaar chhe sau pachaas", "saade teen hazaar", "ek lakh nabbe hazaar teen sau paanch"
  */
-export function parseNumberPhraseAt(tokens: RawToken[], startIdx: number): ParsedNumberPhrase | null {
+export function parseNumberPhraseAt(
+  tokens: RawToken[],
+  startIdx: number,
+  exactOnly = false,
+): ParsedNumberPhrase | null {
   let i = startIdx;
   let total = 0;
   let current: number | null = null;
@@ -125,7 +146,7 @@ export function parseNumberPhraseAt(tokens: RawToken[], startIdx: number): Parse
 
   while (i < tokens.length) {
     const tok = tokens[i]!;
-    const atom = classifyNumberToken(tok);
+    const atom = classifyNumberToken(tok, exactOnly);
     if (!atom) break;
 
     if (atom.kind === 'frac') {

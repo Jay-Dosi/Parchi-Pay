@@ -9,6 +9,7 @@ import {
   type Settings,
 } from '@parchi/core';
 import { api } from '../../api.js';
+import { getDict } from '../../i18n/index.js';
 
 interface DarViewProps {
   rateCard: RateCard;
@@ -18,12 +19,12 @@ interface DarViewProps {
 }
 
 export function DarView({ rateCard, commodities, settings, onRateCardSaved }: DarViewProps) {
+  const dict = getDict(settings.uiLang);
   const [draft, setDraft] = useState<RateCard>(rateCard);
   const [versions, setVersions] = useState<Array<{ id: string; effectiveFrom: string; createdAt: string; rateCard: RateCard }>>([]);
   const [saving, setSaving] = useState(false);
   const [savedMsg, setSavedMsg] = useState('');
 
-  // New commodity override inputs
   const [ovCommodity, setOvCommodity] = useState(commodities[0]?.key ?? 'soyabean');
   const [ovHead, setOvHead] = useState(rateCard.heads[0]?.key ?? 'hamali');
   const [ovRateInput, setOvRateInput] = useState('');
@@ -56,7 +57,7 @@ export function DarView({ rateCard, commodities, settings, onRateCardSaved }: Da
         commodityOverrides: draft.commodityOverrides,
       });
       onRateCardSaved(saved);
-      setSavedMsg('Saved new rate-card version.');
+      setSavedMsg(dict.dar.savedMsg);
     } finally {
       setSaving(false);
     }
@@ -92,32 +93,27 @@ export function DarView({ rateCard, commodities, settings, onRateCardSaved }: Da
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--gap-4)' }}>
-      {/* Profile banner */}
       <div className="warnings-box is-stamp" role="status">
-        {settings.profile === 'demo' ? (
-          <strong>Demo dar-patra. Kanooni jaanch zaroori hai.</strong>
-        ) : (
-          <strong>MP Profile (धारा 37(4)): आढ़त केवल व्यापारी से लिया जाएगा, किसान से नहीं।</strong>
-        )}
+        <strong>{settings.profile === 'demo' ? dict.dar.demoBanner : dict.dar.mpBanner}</strong>
         <div className="label-en" style={{ marginTop: 'var(--gap-1)' }}>
-          Seeded values and profiles are illustrative and not legal advice; verify with the local mandi samiti before real use.
+          {dict.dar.legalNote}
         </div>
       </div>
 
       <form onSubmit={handleSave} className="panel">
         <div className="panel-header">
           <div>
-            <span className="label-hi">दर-पत्र / Rate Card</span>
-            <div className="label-en">दर बदलने से पुराने पर्ची नहीं बदलेंगे। (Past slips stay unchanged.)</div>
+            <span className="label-hi">{dict.dar.title}</span>
+            <div className="label-en">{dict.dar.immutableNote}</div>
           </div>
           <button type="submit" className="btn-primary" disabled={saving}>
-            {saving ? '…' : 'Save new version'}
+            {saving ? '…' : dict.dar.saveNewVersion}
           </button>
         </div>
 
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--gap-3)', marginBottom: 'var(--gap-3)' }}>
           <label>
-            <div className="label-en">Mandi name</div>
+            <div className="label-en">{dict.dar.mandiName}</div>
             <input
               type="text"
               value={draft.mandiName}
@@ -125,7 +121,7 @@ export function DarView({ rateCard, commodities, settings, onRateCardSaved }: Da
             />
           </label>
           <label>
-            <div className="label-en">Effective from</div>
+            <div className="label-en">{dict.dar.effectiveFrom}</div>
             <input
               type="date"
               value={draft.effectiveFrom}
@@ -133,13 +129,13 @@ export function DarView({ rateCard, commodities, settings, onRateCardSaved }: Da
             />
           </label>
           <label>
-            <div className="label-en">Rounding</div>
+            <div className="label-en">{dict.dar.rounding}</div>
             <select
               value={draft.rounding}
               onChange={(e) => setDraft({ ...draft, rounding: e.target.value as RoundingMode })}
             >
-              <option value="nearest_rupee">Nearest rupee (half-up)</option>
-              <option value="none">None (exact paise)</option>
+              <option value="nearest_rupee">{dict.dar.roundingNearest}</option>
+              <option value="none">{dict.dar.roundingNone}</option>
             </select>
           </label>
         </div>
@@ -147,11 +143,11 @@ export function DarView({ rateCard, commodities, settings, onRateCardSaved }: Da
         <table className="ruled-table">
           <thead>
             <tr>
-              <th>मद / Head</th>
-              <th>आधार / Basis</th>
-              <th>दर (₹ या %) / Rate</th>
-              <th>देय किस पर / Bearer</th>
-              <th>चालू / On</th>
+              <th>{dict.dar.colHead}</th>
+              <th>{dict.dar.colBasis}</th>
+              <th>{dict.dar.colRate}</th>
+              <th>{dict.dar.colBearer}</th>
+              <th>{dict.dar.colOn}</th>
             </tr>
           </thead>
           <tbody>
@@ -161,8 +157,8 @@ export function DarView({ rateCard, commodities, settings, onRateCardSaved }: Da
               return (
                 <tr key={h.key}>
                   <td>
-                    <div>{h.labelHi}</div>
-                    <div className="label-en">{h.labelEn}</div>
+                    <div>{settings.uiLang === 'hi' ? h.labelHi : h.labelEn}</div>
+                    <div className="label-en">{settings.uiLang === 'hi' ? h.labelEn : h.labelHi}</div>
                   </td>
                   <td>
                     <select
@@ -170,10 +166,10 @@ export function DarView({ rateCard, commodities, settings, onRateCardSaved }: Da
                       value={h.basis}
                       onChange={(e) => updateHead(idx, { basis: e.target.value as DeductionBasis })}
                     >
-                      <option value="per_quintal">Per quintal (₹/q)</option>
-                      <option value="percent_of_gross">Percent of gross (%)</option>
-                      <option value="per_bag">Per bag (₹/bori)</option>
-                      <option value="flat">Flat (₹)</option>
+                      <option value="per_quintal">{dict.dar.basisQuintal}</option>
+                      <option value="percent_of_gross">{dict.dar.basisPercent}</option>
+                      <option value="per_bag">{dict.dar.basisBag}</option>
+                      <option value="flat">{dict.dar.basisFlat}</option>
                     </select>
                   </td>
                   <td>
@@ -194,9 +190,9 @@ export function DarView({ rateCard, commodities, settings, onRateCardSaved }: Da
                   <td>
                     {lock ? (
                       <div>
-                        <span className="mono">{lock.bearer}</span>{' '}
+                        <span className="mono">{lock.bearer === 'buyer' ? dict.dar.bearerBuyer : dict.dar.bearerFarmer}</span>{' '}
                         <span className="text-stamp" style={{ fontSize: 12 }}>
-                          (locked: {lock.reasonEn})
+                          ({dict.dar.lockedPrefix} {settings.uiLang === 'hi' ? lock.reasonHi : lock.reasonEn})
                         </span>
                       </div>
                     ) : (
@@ -207,8 +203,8 @@ export function DarView({ rateCard, commodities, settings, onRateCardSaved }: Da
                           updateHead(idx, { bearer: e.target.value as 'farmer' | 'buyer' })
                         }
                       >
-                        <option value="farmer">Farmer (किसान)</option>
-                        <option value="buyer">Buyer (व्यापारी)</option>
+                        <option value="farmer">{dict.dar.bearerFarmer}</option>
+                        <option value="buyer">{dict.dar.bearerBuyer}</option>
                       </select>
                     )}
                   </td>
@@ -230,54 +226,53 @@ export function DarView({ rateCard, commodities, settings, onRateCardSaved }: Da
         {savedMsg && <p className="text-ok">{savedMsg}</p>}
       </form>
 
-      {/* Per-commodity overrides */}
-      <section className="panel" aria-label="Commodity overrides">
+      <section className="panel" aria-label={dict.dar.overridesTitle}>
         <div className="panel-header">
-          <span className="label-hi">फसल-वार विशेष दर / Commodity Overrides</span>
+          <span className="label-hi">{dict.dar.overridesTitle}</span>
         </div>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--gap-2)', marginBottom: 'var(--gap-3)', alignItems: 'flex-end' }}>
           <label>
-            <div className="label-en">Commodity</div>
+            <div className="label-en">{dict.dar.commodity}</div>
             <select value={ovCommodity} onChange={(e) => setOvCommodity(e.target.value)}>
               {commodities.map((c) => (
                 <option key={c.key} value={c.key}>
-                  {c.labelHi} ({c.labelEn})
+                  {settings.uiLang === 'hi' ? `${c.labelHi} (${c.labelEn})` : c.labelEn}
                 </option>
               ))}
             </select>
           </label>
           <label>
-            <div className="label-en">Head</div>
+            <div className="label-en">{dict.dar.head}</div>
             <select value={ovHead} onChange={(e) => setOvHead(e.target.value)}>
               {draft.heads.map((h) => (
                 <option key={h.key} value={h.key}>
-                  {h.labelHi} ({h.labelEn})
+                  {settings.uiLang === 'hi' ? `${h.labelHi} (${h.labelEn})` : h.labelEn}
                 </option>
               ))}
             </select>
           </label>
           <label>
-            <div className="label-en">Rate (₹ or %)</div>
+            <div className="label-en">{dict.dar.rateLabel}</div>
             <input
               type="text"
               inputMode="decimal"
               value={ovRateInput}
               onChange={(e) => setOvRateInput(e.target.value)}
-              placeholder="e.g. 10"
+              placeholder="10"
               style={{ width: 110 }}
             />
           </label>
           <button type="button" className="btn-secondary" onClick={handleAddOverride}>
-            Add override
+            {dict.dar.addOverride}
           </button>
         </div>
 
         <table className="ruled-table">
           <thead>
             <tr>
-              <th>फसल / Commodity</th>
-              <th>मद / Head</th>
-              <th className="num">दर / Rate</th>
+              <th>{dict.dar.commodity}</th>
+              <th>{dict.dar.head}</th>
+              <th className="num">{dict.dar.rateLabel}</th>
               <th></th>
             </tr>
           </thead>
@@ -294,7 +289,7 @@ export function DarView({ rateCard, commodities, settings, onRateCardSaved }: Da
                       className="btn-ghost btn-sm"
                       onClick={() => removeOverride(comm, hk)}
                     >
-                      Remove
+                      {dict.common.remove}
                     </button>
                   </td>
                 </tr>
@@ -304,18 +299,17 @@ export function DarView({ rateCard, commodities, settings, onRateCardSaved }: Da
         </table>
       </section>
 
-      {/* Version history */}
-      <section className="panel" aria-label="Rate card versions">
+      <section className="panel" aria-label={dict.dar.historyTitle}>
         <div className="panel-header">
-          <span className="label-hi">संस्करण इतिहास / Version History</span>
+          <span className="label-hi">{dict.dar.historyTitle}</span>
         </div>
         <table className="ruled-table">
           <thead>
             <tr>
-              <th>Effective From</th>
-              <th>Mandi Name</th>
-              <th>Rounding</th>
-              <th>Created At</th>
+              <th>{dict.dar.effectiveFrom}</th>
+              <th>{dict.dar.mandiName}</th>
+              <th>{dict.dar.rounding}</th>
+              <th>{dict.dar.createdAt}</th>
             </tr>
           </thead>
           <tbody>
