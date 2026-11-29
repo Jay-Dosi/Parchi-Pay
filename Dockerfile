@@ -25,6 +25,14 @@ RUN mkdir -p /tmp/native-deps && \
     elif [ -d "apps/server/node_modules/$pkg" ]; then cp -r "apps/server/node_modules/$pkg" "/tmp/native-deps/$pkg"; fi; \
   done
 
+# Development target: bind-mounted sources with Vite HMR and Fastify watch mode.
+FROM build AS dev
+ENV TZ=Asia/Kolkata \
+    PORT=8080 \
+    DATA_DIR=/data
+EXPOSE 5173 8080
+CMD ["sh", "-c", "npm run build -w packages/core && ./node_modules/.bin/concurrently --kill-others -n server,web \"npm run dev -w apps/server\" \"npm run dev -w apps/web -- --host 0.0.0.0\""]
+
 # Runtime stage
 FROM node:22-bookworm-slim AS runtime
 WORKDIR /app

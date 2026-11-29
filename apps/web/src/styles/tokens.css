@@ -1,33 +1,40 @@
 :root {
   /* surfaces */
-  --paper:       #F3EEE3;
-  --sheet:       #FBF8F1;
-  --ink:         #1C1B18;
-  --ink-2:       #4A463D;
-  --ink-3:       #6B6558;
-  --rule:        #CFC6B2;
-  --rule-strong: #1C1B18;
+  --paper:       #F2EDE3;
+  --sheet:       #FFFCF6;
+  --ink:         #24231F;
+  --ink-2:       #4D493F;
+  --ink-3:       #6C6558;
+  --rule:        #D8CEBC;
+  --rule-strong: #786F61;
 
   /* one accent: the mandi stamp */
   --stamp:       #A62B1F;
+  --stamp-hover: #8E231A;
+  --stamp-soft:  #F6EAE6;
+  --stamp-rule:  #D9B3AB;
 
   /* semantic, sparing */
   --ok:          #2F6B3A;
   --warn:        #8A5A00;
-  --mark:        #E9DDB6;
-  --focus:       #1C1B18;
+  --warn-soft:   #F4EFDF;
+  --warn-rule:   #D9C89B;
+  --mark:        #EFE0B6;
+  --focus:       #A62B1F;
 
   /* print & contrast */
   --print-bg:    #FFFFFF;
   --print-ink:   #000000;
 
   /* radii & spacing */
-  --radius: 2px;
-  --radius-input: 4px;
+  --radius: 4px;
+  --radius-input: 6px;
+  --radius-panel: 12px;
   --gap-1: 4px;
   --gap-2: 8px;
   --gap-3: 12px;
   --gap-4: 16px;
+  --gap-5: 20px;
   --gap-6: 24px;
   --gap-8: 32px;
 

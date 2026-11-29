@@ -99,10 +99,18 @@ export function getSettlementById(db: Database.Database, id: string): Settlement
   const chunkRows = db
     .prepare('SELECT id, seq, amount, channel, status, paid_at, utr, upi_link FROM payout_chunks WHERE settlement_id = ? ORDER BY seq ASC')
     .all(id) as Array<Parameters<typeof mapChunkRow>[0]>;
+  const storedChunks = settlement.payout.chunks;
 
   settlement.status = row.status;
   if (row.void_reason) settlement.voidReason = row.void_reason;
   if (row.superseded_by) settlement.supersededBy = row.superseded_by;
-  settlement.payout = { chunks: chunkRows.map(mapChunkRow) };
+  settlement.payout = {
+    ...(settlement.payout.recipients ? { recipients: settlement.payout.recipients } : {}),
+    chunks: chunkRows.map((chunkRow) => {
+      const chunk = mapChunkRow(chunkRow);
+      const storedChunk = storedChunks.find((stored) => stored.id === chunk.id);
+      return storedChunk?.recipientId ? { ...chunk, recipientId: storedChunk.recipientId } : chunk;
+    }),
+  };
   return settlement;
 }

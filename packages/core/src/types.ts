@@ -1,6 +1,13 @@
 export type ProfileId = 'demo' | 'mp';
 
-export type DeductionBasis = 'per_quintal' | 'percent_of_gross' | 'per_bag' | 'flat';
+export type DeductionBasis =
+  | 'per_quintal'
+  | 'percent_of_gross'
+  | 'per_bag'
+  | 'flat'
+  | 'per_bag_weight'
+  | 'percent_of_weight'
+  | 'flat_weight';
 
 export type ChargeBearer = 'farmer' | 'buyer';
 
@@ -111,6 +118,7 @@ export interface ComputedChargeLine {
 
 export interface SettlementLines {
   gross: number;
+  weightDeductionGrams?: number;
   deductions: ComputedChargeLine[];
   buyerCharges: ComputedChargeLine[];
   totalDeductions: number;
@@ -127,10 +135,22 @@ export interface PayoutChunk {
   seq: number;
   amountPaise: number;
   channel: PayoutChannel;
+  recipientId?: string;
   status: 'pending' | 'paid';
   paidAt?: string;
   utr?: string;
   upiLink?: string;
+}
+
+export interface PayoutRecipientInput {
+  name: string;
+  amountPaise: number;
+  channel: PayoutChannel;
+  destination: string;
+}
+
+export interface PayoutRecipient extends PayoutRecipientInput {
+  id: string;
 }
 
 export interface Settlement {
@@ -154,6 +174,7 @@ export interface Settlement {
   lines: SettlementLines;
   payout: {
     chunks: PayoutChunk[];
+    recipients?: PayoutRecipient[];
   };
   verifyCode: string;
   status: 'confirmed' | 'void';

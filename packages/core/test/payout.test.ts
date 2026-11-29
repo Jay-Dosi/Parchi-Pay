@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildUpiLink, splitPayout } from '@parchi/core';
+import { buildRecipientPayoutPlan, buildUpiLink, splitPayout } from '@parchi/core';
 
 describe('Payout split', () => {
   it('splits Golden Case 1 greedily at ₹1,00,000 cap', () => {
@@ -42,5 +42,37 @@ describe('Payout split', () => {
   it('builds valid UPI deep link', () => {
     const url = buildUpiLink('ramlal@upi', 'Ramlal Patidar', 10_000_000, 'PP-261129-001');
     expect(url).toBe('upi://pay?pa=ramlal%40upi&pn=Ramlal%20Patidar&am=100000.00&cu=INR&tn=PP-261129-001');
+  });
+
+  it('creates per-recipient payment chunks while including counter cash in the allocation', () => {
+    const plan = buildRecipientPayoutPlan(
+      [
+        {
+          name: 'Ramlal Patidar',
+          amountPaise: 150_000,
+          channel: 'upi',
+          destination: 'ramlal@upi',
+        },
+        {
+          name: 'Family account',
+          amountPaise: 100_000,
+          channel: 'bank',
+          destination: '123456789 / IFSC0001',
+        },
+      ],
+      250_000,
+      50_000,
+      100_000,
+      'greedy',
+      { chunkIdGenerator: (seq) => `chunk_${seq}`, slipNo: 'PP-261129-001' },
+    );
+
+    expect(plan.recipients.map((recipient) => recipient.amountPaise)).toEqual([150_000, 100_000]);
+    expect(plan.chunks.map((chunk) => [chunk.recipientId, chunk.channel, chunk.amountPaise])).toEqual([
+      ['recipient_1', 'upi', 100_000],
+      ['recipient_2', 'bank', 100_000],
+    ]);
+    expect(plan.chunks[0]?.upiLink).toContain('pa=ramlal%40upi');
+    expect(plan.chunks.reduce((sum, chunk) => sum + chunk.amountPaise, 0)).toBe(200_000);
   });
 });

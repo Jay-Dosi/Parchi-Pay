@@ -268,6 +268,41 @@ export function SlipView({
           </div>
         )}
 
+        {settlement.payout.recipients && settlement.payout.recipients.length > 0 && (
+          <div style={{ marginTop: 'var(--gap-2)' }}>
+            <div className="label-en">{dict.aaj.recipientTitle}</div>
+            <table className="ruled-table">
+              <thead>
+                <tr>
+                  <th>{dict.aaj.recipientName}</th>
+                  <th>{dict.aaj.recipientDestination}</th>
+                  <th className="num">{dict.aaj.recipientAmount}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {settlement.payout.recipients.map((recipient) => (
+                  <tr key={recipient.id}>
+                    <td>{recipient.name}</td>
+                    <td className="label-en">
+                      {recipient.channel.toUpperCase()}
+                      {recipient.destination ? ` · ${recipient.destination}` : ''}
+                    </td>
+                    <td className="num">{formatINR(recipient.amountPaise)}</td>
+                  </tr>
+                ))}
+                <tr className="row-total">
+                  <td colSpan={2}>{dict.aaj.recipientTotal}</td>
+                  <td className="num">
+                    {formatINR(
+                      settlement.payout.recipients.reduce((sum, recipient) => sum + recipient.amountPaise, 0),
+                    )}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        )}
+
         {settlement.payout.chunks.length > 0 && (
           <div className="mono" style={{ marginTop: 'var(--gap-2)', fontSize: 13 }}>
             {settlement.payout.chunks

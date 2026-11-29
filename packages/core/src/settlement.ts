@@ -1,5 +1,5 @@
 import { formatINR, lineAmount, percentAmount, roundNearestRupee } from './money.js';
-import { buildPayoutChunks } from './payout.js';
+import { buildPayoutChunks, buildRecipientPayoutPlan } from './payout.js';
 import { applyProfileToRateCard, getLockedBearer } from './profiles.js';
 import { resolveHeadForCommodity } from './ratecard.js';
 import type {
@@ -7,6 +7,7 @@ import type {
   DeductionBasis,
   DeductionHead,
   ProfileId,
+  PayoutRecipientInput,
   RateCard,
   Settlement,
   SettlementInputs,
@@ -24,6 +25,7 @@ export interface ComputeSettlementOptions {
   mandiDate?: string;
   farmerName?: string;
   farmerVpa?: string;
+  payoutRecipients?: PayoutRecipientInput[];
   chunkIdGenerator?: (seq: number) => string;
 }
 
@@ -35,6 +37,12 @@ export function formatBasisText(basis: DeductionBasis, rate: number): string {
       return `${formatINR(rate, { showDecimals: rate % 100 !== 0 })}/bag`;
     case 'flat':
       return `${formatINR(rate, { showDecimals: rate % 100 !== 0 })} flat`;
+    case 'per_bag_weight':
+      return `${rate} g/bag`;
+    case 'percent_of_weight':
+      return `${rate / 100}% of weight`;
+    case 'flat_weight':
+      return `${rate} g flat`;
     case 'percent_of_gross': {
       const whole = Math.floor(rate / 100);
       const frac = rate % 100;
@@ -69,6 +77,10 @@ function computeHeadAmount(
       return Math.round(bags * rate);
     case 'flat':
       return rate;
+    case 'per_bag_weight':
+    case 'percent_of_weight':
+    case 'flat_weight':
+      return 0;
   }
 }
 
@@ -89,8 +101,32 @@ export function computeSettlement(
   const effectiveCard = applyProfileToRateCard(rateCard, profile);
   const flags: string[] = [];
 
-  const gross = lineAmount(inputs.bhavPaisePerQuintal, inputs.grams);
   const sortedHeads = [...effectiveCard.heads].sort((a, b) => a.order - b.order);
+  let weightDeductionGrams = 0;
+
+  for (const baseHead of sortedHeads) {
+    const head = resolveHeadForCommodity(baseHead, inputs.commodity, effectiveCard);
+    const override = inputs.overrides?.[head.key];
+    if (override?.removed) continue;
+    const enabled = override?.enabled ?? head.enabled;
+    if (!enabled) continue;
+    const basis = override?.basis ?? head.basis;
+    const rate = override?.rate ?? head.rate;
+    if (basis === 'per_bag_weight') {
+      if (inputs.bags === undefined) {
+        flags.push(`bag_count_needed:${head.key}`);
+      } else {
+        weightDeductionGrams += inputs.bags * rate;
+      }
+    } else if (basis === 'percent_of_weight') {
+      weightDeductionGrams += Math.round((inputs.grams * rate) / 10000);
+    } else if (basis === 'flat_weight') {
+      weightDeductionGrams += rate;
+    }
+  }
+
+  const chargeableGrams = Math.max(0, inputs.grams - weightDeductionGrams);
+  const gross = lineAmount(inputs.bhavPaisePerQuintal, chargeableGrams);
 
   const deductions: ComputedChargeLine[] = [];
   const buyerCharges: ComputedChargeLine[] = [];
@@ -176,12 +212,27 @@ export function computeSettlement(
   const upiCapPaise = options.upiCapPaise ?? 10_000_000;
   const upiSplit = options.upiSplit ?? 'greedy';
 
-  const chunks = buildPayoutChunks(upiPayable, upiCapPaise, upiSplit, {
-    idGenerator: options.chunkIdGenerator ?? ((seq) => `chunk_${seq}`),
-    vpa: options.farmerVpa,
-    payeeName: options.farmerName,
-    slipNo: options.slipNo,
-  });
+  const payoutPlan = options.payoutRecipients
+    ? buildRecipientPayoutPlan(
+        options.payoutRecipients,
+        payable,
+        cashAtSettlement,
+        upiCapPaise,
+        upiSplit,
+        {
+          chunkIdGenerator: options.chunkIdGenerator ?? ((seq) => `chunk_${seq}`),
+          slipNo: options.slipNo ?? 'DRAFT',
+        },
+      )
+    : undefined;
+  const chunks =
+    payoutPlan?.chunks ??
+    buildPayoutChunks(upiPayable, upiCapPaise, upiSplit, {
+      idGenerator: options.chunkIdGenerator ?? ((seq) => `chunk_${seq}`),
+      vpa: options.farmerVpa,
+      payeeName: options.farmerName,
+      slipNo: options.slipNo,
+    });
 
   return {
     id: options.id ?? 'draft',
@@ -203,6 +254,7 @@ export function computeSettlement(
     rateCardSnapshot: effectiveCard,
     lines: {
       gross,
+      ...(weightDeductionGrams > 0 ? { weightDeductionGrams } : {}),
       deductions,
       buyerCharges,
       totalDeductions,
@@ -215,6 +267,7 @@ export function computeSettlement(
     },
     payout: {
       chunks,
+      ...(payoutPlan ? { recipients: payoutPlan.recipients } : {}),
     },
     verifyCode: '',
     status: 'confirmed',

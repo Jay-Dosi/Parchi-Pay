@@ -12,7 +12,15 @@ const DeductionHeadSchema = z.object({
   labelHi: z.string().min(1),
   labelEn: z.string().min(1),
   enabled: z.boolean(),
-  basis: z.enum(['per_quintal', 'percent_of_gross', 'per_bag', 'flat']),
+  basis: z.enum([
+    'per_quintal',
+    'percent_of_gross',
+    'per_bag',
+    'flat',
+    'per_bag_weight',
+    'percent_of_weight',
+    'flat_weight',
+  ]),
   rate: z.number().int().nonnegative(),
   bearer: z.enum(['farmer', 'buyer']),
   bearerLocked: z.boolean().optional(),
@@ -29,7 +37,17 @@ const RateCardSchema = z.object({
       z.record(
         z.object({
           enabled: z.boolean().optional(),
-          basis: z.enum(['per_quintal', 'percent_of_gross', 'per_bag', 'flat']).optional(),
+          basis: z
+            .enum([
+              'per_quintal',
+              'percent_of_gross',
+              'per_bag',
+              'flat',
+              'per_bag_weight',
+              'percent_of_weight',
+              'flat_weight',
+            ])
+            .optional(),
           rate: z.number().int().nonnegative().optional(),
           bearer: z.enum(['farmer', 'buyer']).optional(),
         }),

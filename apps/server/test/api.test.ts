@@ -131,6 +131,111 @@ describe('Server API', () => {
     expect(vBad.json().mismatch).toBe('tampered_record');
   });
 
+  it('validates and persists a multi-recipient payout plan', async () => {
+    const { app } = await setup();
+    const settlement = {
+      farmerId: 'f_01_ramlal_dep',
+      commodity: 'soyabean',
+      grams: 4_230_000,
+      bhavPaisePerQuintal: 465_000,
+      cashAdvancesPaise: [400_000],
+      overrides: {},
+      rawUtterance: 'recipient payout test',
+      expectedPayablePaise: 19_030_500,
+    };
+
+    const invalid = await app.inject({
+      method: 'POST',
+      url: '/api/settlements',
+      payload: {
+        ...settlement,
+        payoutRecipients: [
+          {
+            name: 'Ramlal Patidar',
+            amountPaise: 19_030_400,
+            channel: 'upi',
+            destination: 'ramlal@upi',
+          },
+        ],
+      },
+    });
+    expect(invalid.statusCode).toBe(400);
+    expect(invalid.json().error.code).toBe('payout_recipients_mismatch');
+
+    const missingDestination = await app.inject({
+      method: 'POST',
+      url: '/api/settlements',
+      payload: {
+        ...settlement,
+        payoutRecipients: [
+          {
+            name: 'Ramlal Patidar',
+            amountPaise: 19_030_500,
+            channel: 'upi',
+            destination: '',
+          },
+        ],
+      },
+    });
+    expect(missingDestination.statusCode).toBe(400);
+    expect(missingDestination.json().error.code).toBe('payout_recipient_destination_required');
+
+    const createdResponse = await app.inject({
+      method: 'POST',
+      url: '/api/settlements',
+      payload: {
+        ...settlement,
+        payoutRecipients: [
+          {
+            name: 'Ramlal Patidar',
+            amountPaise: 9_000_000,
+            channel: 'upi',
+            destination: 'ramlal@upi',
+          },
+          {
+            name: 'Family account',
+            amountPaise: 10_030_500,
+            channel: 'bank',
+            destination: '123456789 / IFSC0001',
+          },
+        ],
+      },
+    });
+    expect(createdResponse.statusCode).toBe(201);
+    const created = createdResponse.json();
+    expect(created.payout.recipients).toHaveLength(2);
+    expect(created.payout.chunks.map((chunk: { channel: string; recipientId: string }) => [
+      chunk.channel,
+      chunk.recipientId,
+    ])).toEqual([
+      ['upi', 'recipient_1'],
+      ['bank', 'recipient_2'],
+    ]);
+
+    const fetched = await app.inject({
+      method: 'GET',
+      url: `/api/settlements/${created.id}`,
+    });
+    expect(fetched.json().payout.recipients).toHaveLength(2);
+    expect(fetched.json().payout.chunks.map((chunk: { recipientId: string }) => chunk.recipientId)).toEqual([
+      'recipient_1',
+      'recipient_2',
+    ]);
+
+    const paidChunk = await app.inject({
+      method: 'PATCH',
+      url: `/api/settlements/${created.id}/chunks/${created.payout.chunks[0].id}`,
+      payload: { status: 'paid', utr: 'TESTUTR1' },
+    });
+    expect(paidChunk.json().payout.recipients).toHaveLength(2);
+    expect(paidChunk.json().payout.chunks[0].recipientId).toBe('recipient_1');
+    const verification = await app.inject({
+      method: 'GET',
+      url: `/api/verify?slipNo=${created.slipNo}&code=${created.verifyCode}`,
+    });
+    expect(verification.json().valid).toBe(true);
+  });
+
   it('supports demo seed-day, CSV export with BOM & injection guard, and backup/restore', async () => {
     const { app } = await setup({ demoRoutesEnabled: true });
     const seedRes = await app.inject({ method: 'POST', url: '/api/demo/seed-day' });

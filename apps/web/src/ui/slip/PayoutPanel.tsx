@@ -70,7 +70,15 @@ export function PayoutPanel({
   const chunks = settlement.payout.chunks;
   const totalPayable = settlement.lines.payable;
   const paidSum = chunks.filter((c) => c.status === 'paid').reduce((a, c) => a + c.amountPaise, 0);
-  const remaining = Math.max(0, totalPayable - paidSum);
+  const remaining = Math.max(
+    0,
+    totalPayable - settlement.inputs.cashAtSettlementPaise - paidSum,
+  );
+  const needsFarmerVpa = chunks.some((chunk) => {
+    if (chunk.channel !== 'upi') return false;
+    const recipient = settlement.payout.recipients?.find((r) => r.id === chunk.recipientId);
+    return !(recipient?.channel === 'upi' && recipient.destination) && !farmer?.upiVpa;
+  });
 
   const dailyExceeded =
     settings.dailyUpiCapPaise !== undefined && todayUpiTotalPaise > settings.dailyUpiCapPaise;
@@ -138,7 +146,7 @@ export function PayoutPanel({
         </div>
       )}
 
-      {farmer && !farmer.upiVpa && chunks.some((c) => c.channel === 'upi') && (
+      {farmer && needsFarmerVpa && (
         <form onSubmit={handleSaveVpa} className="inline-farmer-form">
           <label>
             <span className="label-en">{dict.slip.missingVpaNote}</span>
@@ -160,9 +168,13 @@ export function PayoutPanel({
       )}
 
       {chunks.map((chunk) => {
+        const recipient = settlement.payout.recipients?.find((r) => r.id === chunk.recipientId);
+        const destination =
+          recipient?.channel === 'upi' ? recipient.destination || farmer?.upiVpa : farmer?.upiVpa;
+        const recipientName = recipient?.name || farmer?.nameEn || farmer?.nameHi || 'Farmer';
         const upiLink =
-          chunk.channel === 'upi' && farmer?.upiVpa
-            ? buildUpiLink(farmer.upiVpa, farmer.nameEn || farmer.nameHi, chunk.amountPaise, settlement.slipNo)
+          chunk.channel === 'upi' && destination
+            ? buildUpiLink(destination, recipientName, chunk.amountPaise, settlement.slipNo)
             : chunk.upiLink;
 
         return (
@@ -171,6 +183,12 @@ export function PayoutPanel({
               <div className="mono">
                 <strong>#{chunk.seq}</strong> {formatINR(chunk.amountPaise)}
               </div>
+              {recipient && (
+                <div className="label-en">
+                  {recipient.name}
+                  {recipient.destination ? ` · ${recipient.destination}` : ''}
+                </div>
+              )}
               <div className="label-en">
                 {chunk.status === 'paid' ? (
                   <span className="text-ok">

@@ -12,6 +12,7 @@ import {
   type Farmer,
   type ParsedDeal,
   type ParsedDeduction,
+  type PayoutRecipientInput,
   type RateCard,
   type Settlement,
   type Settings,
@@ -51,6 +52,19 @@ interface AajViewProps {
   onSettlementUpdated: (s: Settlement) => void;
   onReissue: (s: Settlement) => void;
   onSettingsChange: (patch: Partial<Settings>) => void;
+}
+
+interface RecipientDraft {
+  id: number;
+  name: string;
+  amountRupees: string;
+  channel: 'upi' | 'bank';
+  destination: string;
+}
+
+function parseRecipientAmount(value: string): number | null {
+  const amount = Number(value);
+  return Number.isFinite(amount) && amount >= 0 ? Math.round(amount * 100) : null;
 }
 
 export function AajView({
@@ -107,6 +121,10 @@ export function AajView({
   const [confirmError, setConfirmError] = useState('');
   const [confirmedSlip, setConfirmedSlip] = useState<Settlement | null>(null);
   const [samplesOpen, setSamplesOpen] = useState(false);
+  const [additionalRecipients, setAdditionalRecipients] = useState<RecipientDraft[]>([]);
+  const [defaultRecipientChannel, setDefaultRecipientChannel] = useState<'upi' | 'bank'>('upi');
+  const [defaultRecipientDestination, setDefaultRecipientDestination] = useState<string | undefined>();
+  const recipientIdRef = useRef(0);
 
   // Inline Add Farmer state
   const [addFarmerOpen, setAddFarmerOpen] = useState(false);
@@ -258,6 +276,12 @@ export function AajView({
     manualCashPaise ??
     (parsed ? parsed.cashAdvancesPaise.reduce((a, c) => a + c.value, 0) : 0);
 
+  useEffect(() => {
+    setAdditionalRecipients([]);
+    setDefaultRecipientChannel('upi');
+    setDefaultRecipientDestination(undefined);
+  }, [effectiveFarmerId]);
+
   const effectiveOverrides = useMemo(() => {
     const merged: Record<string, DeductionOverrideInput> = {};
     if (parsed) {
@@ -284,28 +308,19 @@ export function AajView({
     cash: sources.cash ?? (parsed && parsed.cashAdvancesPaise.length > 0 ? 'voice' : undefined),
   };
 
-  // Live preview settlement
-  const previewSettlement = useMemo(() => {
+  const settlementInputs = useMemo(() => {
     if (!effectiveCommodity || !effectiveGrams || !effectiveBhavPaise) {
       return null;
     }
-    return computeSettlement(
-      {
-        farmerId: effectiveFarmerId ?? 'draft_farmer',
-        commodity: effectiveCommodity,
-        grams: effectiveGrams,
-        bhavPaisePerQuintal: effectiveBhavPaise,
-        ...(effectiveBags !== undefined ? { bags: effectiveBags } : {}),
-        cashAdvancesPaise: effectiveCashPaise > 0 ? [effectiveCashPaise] : [],
-        overrides: effectiveOverrides,
-      },
-      rateCard,
-      settings.profile,
-      {
-        upiCapPaise: settings.upiCapPaise,
-        upiSplit: settings.upiSplit,
-      },
-    );
+    return {
+      farmerId: effectiveFarmerId ?? 'draft_farmer',
+      commodity: effectiveCommodity,
+      grams: effectiveGrams,
+      bhavPaisePerQuintal: effectiveBhavPaise,
+      ...(effectiveBags !== undefined ? { bags: effectiveBags } : {}),
+      cashAdvancesPaise: effectiveCashPaise > 0 ? [effectiveCashPaise] : [],
+      overrides: effectiveOverrides,
+    };
   }, [
     effectiveFarmerId,
     effectiveCommodity,
@@ -314,6 +329,99 @@ export function AajView({
     effectiveBags,
     effectiveCashPaise,
     effectiveOverrides,
+  ]);
+
+  const previewBaseSettlement = useMemo(
+    () =>
+      settlementInputs
+        ? computeSettlement(settlementInputs, rateCard, settings.profile, {
+            upiCapPaise: settings.upiCapPaise,
+            upiSplit: settings.upiSplit,
+          })
+        : null,
+    [settlementInputs, rateCard, settings.profile, settings.upiCapPaise, settings.upiSplit],
+  );
+
+  const additionalRecipientAmounts = useMemo(
+    () =>
+      additionalRecipients.map((recipient) => parseRecipientAmount(recipient.amountRupees)),
+    [additionalRecipients],
+  );
+  const additionalRecipientTotalPaise = additionalRecipientAmounts.reduce<number>(
+    (total, amount) => total + (amount ?? 0),
+    0,
+  );
+  const defaultRecipientAmountPaise = Math.max(
+    0,
+    (previewBaseSettlement?.lines.payable ?? 0) - additionalRecipientTotalPaise,
+  );
+  const effectiveDefaultDestination =
+    defaultRecipientDestination ?? effectiveFarmer?.upiVpa ?? '';
+  const additionalRecipientsValid = additionalRecipients.every((recipient, index) => {
+    const amount = additionalRecipientAmounts[index];
+    return Boolean(
+      recipient.name.trim() &&
+        amount !== null &&
+        amount !== undefined &&
+        amount > 0 &&
+        recipient.destination.trim(),
+    );
+  });
+  const recipientAllocationsValid = Boolean(
+    previewBaseSettlement &&
+      effectiveFarmer &&
+      additionalRecipientTotalPaise <= previewBaseSettlement.lines.payable &&
+      additionalRecipientsValid &&
+      (defaultRecipientAmountPaise === 0 || effectiveDefaultDestination.trim()),
+  );
+
+  const payoutRecipientInputs = useMemo<PayoutRecipientInput[] | null>(() => {
+    if (!previewBaseSettlement || !recipientAllocationsValid || !effectiveFarmer) return null;
+    const recipients: PayoutRecipientInput[] = [];
+    if (defaultRecipientAmountPaise > 0) {
+      recipients.push({
+        name: effectiveFarmer.nameEn || effectiveFarmer.nameHi,
+        amountPaise: defaultRecipientAmountPaise,
+        channel: defaultRecipientChannel,
+        destination: effectiveDefaultDestination,
+      });
+    }
+    additionalRecipients.forEach((recipient, index) => {
+      const amountPaise = additionalRecipientAmounts[index];
+      if (amountPaise == null || amountPaise === 0) return;
+      recipients.push({
+        name: recipient.name.trim(),
+        amountPaise,
+        channel: recipient.channel,
+        destination: recipient.destination.trim(),
+      });
+    });
+    return recipients;
+  }, [
+    previewBaseSettlement,
+    recipientAllocationsValid,
+    effectiveFarmer,
+    defaultRecipientAmountPaise,
+    defaultRecipientChannel,
+    effectiveDefaultDestination,
+    additionalRecipients,
+    additionalRecipientAmounts,
+  ]);
+
+  // Live preview settlement
+  const previewSettlement = useMemo(() => {
+    if (!settlementInputs || !previewBaseSettlement || !payoutRecipientInputs) {
+      return previewBaseSettlement;
+    }
+    return computeSettlement(settlementInputs, rateCard, settings.profile, {
+      upiCapPaise: settings.upiCapPaise,
+      upiSplit: settings.upiSplit,
+      payoutRecipients: payoutRecipientInputs,
+    });
+  }, [
+    settlementInputs,
+    previewBaseSettlement,
+    payoutRecipientInputs,
     rateCard,
     settings.profile,
     settings.upiCapPaise,
@@ -355,6 +463,7 @@ export function AajView({
     Boolean(effectiveGrams && effectiveGrams > 0) &&
     Boolean(effectiveBhavPaise && effectiveBhavPaise > 0) &&
     Boolean(previewSettlement) &&
+    recipientAllocationsValid &&
     !hasBagFlag &&
     !hasWeightAmbiguity &&
     !serverUnreachable;
@@ -376,6 +485,9 @@ export function AajView({
     setConfirmError('');
     setAiSuggestion(null);
     setAiConfirmNotice(false);
+    setAdditionalRecipients([]);
+    setDefaultRecipientChannel('upi');
+    setDefaultRecipientDestination(undefined);
     setConfirmedSlip(null);
     onClearSupersedes();
     if (window.innerWidth >= 900) {
@@ -403,7 +515,15 @@ export function AajView({
   }
 
   async function executeConfirm() {
-    if (!canConfirm || !previewSettlement || !effectiveFarmerId || !effectiveCommodity || !effectiveGrams || !effectiveBhavPaise) {
+    if (
+      !canConfirm ||
+      !previewSettlement ||
+      !payoutRecipientInputs ||
+      !effectiveFarmerId ||
+      !effectiveCommodity ||
+      !effectiveGrams ||
+      !effectiveBhavPaise
+    ) {
       return;
     }
     setConfirmBusy(true);
@@ -418,6 +538,7 @@ export function AajView({
         cashAdvancesPaise: effectiveCashPaise > 0 ? [effectiveCashPaise] : [],
         overrides: effectiveOverrides,
         rawUtterance: rawText.trim(),
+        payoutRecipients: payoutRecipientInputs,
         ...(supersedesTarget ? { supersedes: supersedesTarget.id } : {}),
         expectedPayablePaise: previewSettlement.lines.payable,
       });
@@ -689,96 +810,87 @@ export function AajView({
             </form>
           )}
 
-          {/* Optional AI assist */}
-          <div style={{ marginTop: 'var(--gap-3)' }}>
-            {!llmConfigured ? (
-              <button type="button" className="btn-ghost btn-sm" disabled>
-                {dict.aaj.aiNotSet}
-              </button>
-            ) : (
-              showAiAssistOption && (
-                <div>
-                  {!aiConfirmNotice ? (
+          {llmConfigured && showAiAssistOption && (
+            <div style={{ marginTop: 'var(--gap-3)' }}>
+              {!aiConfirmNotice ? (
+                <button
+                  type="button"
+                  className="btn-secondary btn-sm"
+                  onClick={() => setAiConfirmNotice(true)}
+                >
+                  {dict.aaj.aiAsk}
+                </button>
+              ) : (
+                <div className="warnings-box">
+                  <div>{dict.aaj.aiNotice}</div>
+                  <div style={{ display: 'flex', gap: 'var(--gap-2)', marginTop: 'var(--gap-1)' }}>
                     <button
                       type="button"
-                      className="btn-secondary btn-sm"
-                      onClick={() => setAiConfirmNotice(true)}
+                      className="btn-primary btn-sm"
+                      onClick={handleRunAiAssist}
+                      disabled={aiBusy}
                     >
-                      {dict.aaj.aiAsk}
+                      {aiBusy ? '…' : dict.common.send}
                     </button>
-                  ) : (
-                    <div className="warnings-box">
-                      <div>{dict.aaj.aiNotice}</div>
-                      <div style={{ display: 'flex', gap: 'var(--gap-2)', marginTop: 'var(--gap-1)' }}>
-                        <button
-                          type="button"
-                          className="btn-primary btn-sm"
-                          onClick={handleRunAiAssist}
-                          disabled={aiBusy}
-                        >
-                          {aiBusy ? '…' : dict.common.send}
-                        </button>
-                        <button
-                          type="button"
-                          className="btn-ghost btn-sm"
-                          onClick={() => setAiConfirmNotice(false)}
-                        >
-                          {dict.common.cancel}
-                        </button>
-                      </div>
-                    </div>
-                  )}
-                  {aiError && <div className="label-en">{aiError}</div>}
-                  {aiSuggestion && (
-                    <div className="warnings-box">
-                      <div className="label-en">{dict.aaj.aiTapToApply}</div>
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--gap-1)', marginTop: 'var(--gap-1)' }}>
-                        {aiSuggestion.commodity && (
-                          <button
-                            type="button"
-                            className="btn-secondary btn-sm"
-                            onClick={() => {
-                              setManualCommodity(aiSuggestion.commodity);
-                              setSources((s) => ({ ...s, commodity: 'ai' }));
-                            }}
-                          >
-                            Maal: {aiSuggestion.commodity}
-                          </button>
-                        )}
-                        {(aiSuggestion.quintals || aiSuggestion.kilos) && (
-                          <button
-                            type="button"
-                            className="btn-secondary btn-sm"
-                            onClick={() => {
-                              const g =
-                                Math.round((aiSuggestion.quintals ?? 0) * 100_000) +
-                                Math.round((aiSuggestion.kilos ?? 0) * 1_000);
-                              setManualGrams(g);
-                              setSources((s) => ({ ...s, weight: 'ai' }));
-                            }}
-                          >
-                            Tol: {aiSuggestion.quintals ?? 0}q {aiSuggestion.kilos ?? 0}kg
-                          </button>
-                        )}
-                        {aiSuggestion.bhavRupees && (
-                          <button
-                            type="button"
-                            className="btn-secondary btn-sm"
-                            onClick={() => {
-                              setManualBhavPaise(Math.round(aiSuggestion.bhavRupees! * 100));
-                              setSources((s) => ({ ...s, bhav: 'ai' }));
-                            }}
-                          >
-                            Bhav: ₹{aiSuggestion.bhavRupees}
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  )}
+                    <button
+                      type="button"
+                      className="btn-ghost btn-sm"
+                      onClick={() => setAiConfirmNotice(false)}
+                    >
+                      {dict.common.cancel}
+                    </button>
+                  </div>
                 </div>
-              )
-            )}
-          </div>
+              )}
+              {aiError && <div className="label-en">{aiError}</div>}
+              {aiSuggestion && (
+                <div className="warnings-box">
+                  <div className="label-en">{dict.aaj.aiTapToApply}</div>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--gap-1)', marginTop: 'var(--gap-1)' }}>
+                    {aiSuggestion.commodity && (
+                      <button
+                        type="button"
+                        className="btn-secondary btn-sm"
+                        onClick={() => {
+                          setManualCommodity(aiSuggestion.commodity);
+                          setSources((s) => ({ ...s, commodity: 'ai' }));
+                        }}
+                      >
+                        Maal: {aiSuggestion.commodity}
+                      </button>
+                    )}
+                    {(aiSuggestion.quintals || aiSuggestion.kilos) && (
+                      <button
+                        type="button"
+                        className="btn-secondary btn-sm"
+                        onClick={() => {
+                          const g =
+                            Math.round((aiSuggestion.quintals ?? 0) * 100_000) +
+                            Math.round((aiSuggestion.kilos ?? 0) * 1_000);
+                          setManualGrams(g);
+                          setSources((s) => ({ ...s, weight: 'ai' }));
+                        }}
+                      >
+                        Tol: {aiSuggestion.quintals ?? 0}q {aiSuggestion.kilos ?? 0}kg
+                      </button>
+                    )}
+                    {aiSuggestion.bhavRupees && (
+                      <button
+                        type="button"
+                        className="btn-secondary btn-sm"
+                        onClick={() => {
+                          setManualBhavPaise(Math.round(aiSuggestion.bhavRupees! * 100));
+                          setSources((s) => ({ ...s, bhav: 'ai' }));
+                        }}
+                      >
+                        Bhav: ₹{aiSuggestion.bhavRupees}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Sample bolis */}
           <div className="sample-bolis">
@@ -799,6 +911,9 @@ export function AajView({
                     className="sample-boli-btn"
                     onClick={() => {
                       setConfirmedSlip(null);
+                      setAdditionalRecipients([]);
+                      setDefaultRecipientChannel('upi');
+                      setDefaultRecipientDestination(undefined);
                       setManualFarmerId(undefined);
                       setManualCommodity(undefined);
                       setManualGrams(undefined);
@@ -954,6 +1069,190 @@ export function AajView({
                   }))
                 }
               />
+
+              {previewBaseSettlement && effectiveFarmer && (
+                <section className="payout-recipients no-print" aria-label={dict.aaj.recipientTitle}>
+                  <div className="panel-header">
+                    <span className="label-hi">{dict.aaj.recipientTitle}</span>
+                    <button
+                      type="button"
+                      className="btn-secondary btn-sm"
+                      onClick={() => {
+                        recipientIdRef.current += 1;
+                        setAdditionalRecipients((recipients) => [
+                          ...recipients,
+                          {
+                            id: recipientIdRef.current,
+                            name: '',
+                            amountRupees: '',
+                            channel: 'upi',
+                            destination: '',
+                          },
+                        ]);
+                      }}
+                    >
+                      {dict.aaj.addRecipient}
+                    </button>
+                  </div>
+
+                  <div className="payout-recipient-list">
+                    <div className="payout-recipient-row">
+                      <div>
+                        <div className="label-en">{dict.aaj.defaultRecipient}</div>
+                        <strong>{effectiveFarmer.nameEn || effectiveFarmer.nameHi}</strong>
+                      </div>
+                      <div>
+                        <div className="label-en">{dict.aaj.recipientAmount}</div>
+                        <strong className="mono">{formatINR(defaultRecipientAmountPaise)}</strong>
+                      </div>
+                      <label>
+                        <span className="label-en">{dict.aaj.recipientChannel}</span>
+                        <select
+                          value={defaultRecipientChannel}
+                          onChange={(e) => {
+                            setDefaultRecipientChannel(e.target.value as 'upi' | 'bank');
+                            setDefaultRecipientDestination('');
+                          }}
+                        >
+                          <option value="upi">UPI</option>
+                          <option value="bank">Bank</option>
+                        </select>
+                      </label>
+                      <label>
+                        <span className="label-en">{dict.aaj.recipientDestination}</span>
+                        <input
+                          type="text"
+                          value={effectiveDefaultDestination}
+                          onChange={(e) => setDefaultRecipientDestination(e.target.value)}
+                          placeholder={
+                            defaultRecipientChannel === 'upi'
+                              ? dict.aaj.upiDestinationPh
+                              : dict.aaj.bankDestinationPh
+                          }
+                          aria-invalid={defaultRecipientAmountPaise > 0 && !effectiveDefaultDestination.trim()}
+                          required={defaultRecipientAmountPaise > 0}
+                        />
+                      </label>
+                    </div>
+
+                    {additionalRecipients.map((recipient, index) => (
+                      <div key={recipient.id} className="payout-recipient-row">
+                        <label>
+                          <span className="label-en">{dict.aaj.recipientName}</span>
+                          <input
+                            type="text"
+                            value={recipient.name}
+                            onChange={(e) =>
+                              setAdditionalRecipients((rows) =>
+                                rows.map((row) =>
+                                  row.id === recipient.id ? { ...row, name: e.target.value } : row,
+                                ),
+                              )
+                            }
+                            required
+                          />
+                        </label>
+                        <label>
+                          <span className="label-en">{dict.aaj.recipientAmount}</span>
+                          <input
+                            type="number"
+                            min="0.01"
+                            step="0.01"
+                            value={recipient.amountRupees}
+                            onChange={(e) =>
+                              setAdditionalRecipients((rows) =>
+                                rows.map((row) =>
+                                  row.id === recipient.id
+                                    ? { ...row, amountRupees: e.target.value }
+                                    : row,
+                                ),
+                              )
+                            }
+                            required
+                          />
+                        </label>
+                        <label>
+                          <span className="label-en">{dict.aaj.recipientChannel}</span>
+                          <select
+                            value={recipient.channel}
+                            onChange={(e) =>
+                              setAdditionalRecipients((rows) =>
+                                rows.map((row) =>
+                                  row.id === recipient.id
+                                    ? {
+                                        ...row,
+                                        channel: e.target.value as 'upi' | 'bank',
+                                        destination: '',
+                                      }
+                                    : row,
+                                ),
+                              )
+                            }
+                          >
+                            <option value="upi">UPI</option>
+                            <option value="bank">Bank</option>
+                          </select>
+                        </label>
+                        <label>
+                          <span className="label-en">{dict.aaj.recipientDestination}</span>
+                          <input
+                            type="text"
+                            value={recipient.destination}
+                            onChange={(e) =>
+                              setAdditionalRecipients((rows) =>
+                                rows.map((row) =>
+                                  row.id === recipient.id
+                                    ? { ...row, destination: e.target.value }
+                                    : row,
+                                ),
+                              )
+                            }
+                            placeholder={
+                              recipient.channel === 'upi'
+                                ? dict.aaj.upiDestinationPh
+                                : dict.aaj.bankDestinationPh
+                            }
+                            required
+                          />
+                        </label>
+                        <button
+                          type="button"
+                          className="btn-ghost btn-sm"
+                          onClick={() =>
+                            setAdditionalRecipients((rows) =>
+                              rows.filter((row) => row.id !== recipient.id),
+                            )
+                          }
+                        >
+                          {dict.common.remove}
+                        </button>
+                        {additionalRecipientAmounts[index] === null && (
+                          <span className="text-stamp">{dict.aaj.recipientFieldsRequired}</span>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="payout-recipient-total">
+                    <span className="label-en">
+                      {dict.aaj.recipientTotal}:{' '}
+                      {formatINR(defaultRecipientAmountPaise + additionalRecipientTotalPaise)} /{' '}
+                      {formatINR(previewBaseSettlement.lines.payable)}
+                    </span>
+                    {additionalRecipientTotalPaise > previewBaseSettlement.lines.payable && (
+                      <span className="text-stamp" role="alert">
+                        {dict.aaj.recipientAllocationExceeded}
+                      </span>
+                    )}
+                    {additionalRecipients.length > 0 && !additionalRecipientsValid && (
+                      <span className="text-stamp">{dict.aaj.recipientFieldsRequired}</span>
+                    )}
+                    {defaultRecipientAmountPaise > 0 && !effectiveDefaultDestination.trim() && (
+                      <span className="text-stamp">{dict.aaj.recipientFieldsRequired}</span>
+                    )}
+                  </div>
+                </section>
+              )}
 
               {/* Sanity warnings */}
               {sanityWarnings.length > 0 && (

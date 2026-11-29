@@ -16,6 +16,13 @@ const OverrideSchema = z.object({
   source: z.enum(['voice', 'rate_card', 'manual', 'ai']).optional(),
 });
 
+const PayoutRecipientSchema = z.object({
+  name: z.string().trim().min(1).max(100),
+  amountPaise: z.number().int().positive(),
+  channel: z.enum(['upi', 'bank', 'cash']),
+  destination: z.string().trim().max(200).default(''),
+});
+
 const CreateSettlementSchema = z.object({
   farmerId: z.string().min(1),
   commodity: z.string().min(1),
@@ -26,6 +33,7 @@ const CreateSettlementSchema = z.object({
   overrides: z.record(OverrideSchema).default({}),
   cashAtSettlementPaise: z.number().int().nonnegative().optional().default(0),
   rawUtterance: z.string().default(''),
+  payoutRecipients: z.array(PayoutRecipientSchema).max(20).optional(),
   supersedes: z.string().optional(),
   expectedPayablePaise: z.number().int().nonnegative(),
 });

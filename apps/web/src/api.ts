@@ -3,6 +3,7 @@ import type {
   DeductionOverrideInput,
   Farmer,
   PayoutChannel,
+  PayoutRecipientInput,
   RateCard,
   Settlement,
   Settings,
@@ -123,6 +124,7 @@ export const api = {
     overrides: Record<string, DeductionOverrideInput>;
     cashAtSettlementPaise?: number;
     rawUtterance: string;
+    payoutRecipients?: PayoutRecipientInput[];
     supersedes?: string;
     expectedPayablePaise: number;
   }) => request<Settlement>('/api/settlements', { method: 'POST', body: JSON.stringify(body) }),

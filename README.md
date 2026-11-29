@@ -32,6 +32,14 @@ npm install
 npm run dev        # Fastify API (:8080) + Vite web (:5173, proxies /api)
 ```
 
+### Docker Development (Vite HMR)
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
+```
+
+Open `http://localhost:5173`. Vite hot reloads web changes; Fastify watches server changes. The API remains available on `http://localhost:8080`.
+
 Other scripts:
 
 ```bash
@@ -66,7 +74,7 @@ Copy `.env.example` to `.env` if you want to override defaults. The app starts a
 
 ### What works without a key?
 - **Everything**: live Hindi/Hinglish/Devanagari voice & text parsing, exact integer-paise settlement engine, all 6 golden cases, compliance profiles (`demo` / `mp`), bilingual slip printing (A5 & 58 mm), UPI splitting + QR codes, farmer Khata, Dar rate card versions, Roj-naama, CSV exports, SHA-256 verification, and JSON backup/restore.
-- The single key-dependent feature (optional **AI assist**) renders a disabled control labelled **"AI assist: key not set"** when no valid key is configured.
+- Optional **AI assist** is available only when a valid key is configured; voice and text parsing work without one.
 
 ---
 

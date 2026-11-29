@@ -10,11 +10,17 @@ body {
   padding: 0;
   background: var(--paper);
   color: var(--ink);
+  color-scheme: light;
   font-family: var(--font-sans);
   font-size: 16px;
   line-height: 1.6;
   -webkit-font-smoothing: antialiased;
   overflow-x: hidden;
+}
+
+::selection {
+  color: var(--ink);
+  background: var(--mark);
 }
 
 button,
@@ -31,44 +37,70 @@ button {
   cursor: pointer;
   min-height: 44px;
   min-width: 44px;
-  border-radius: var(--radius);
-  border: 1px solid var(--ink);
-  background: transparent;
+  border-radius: var(--radius-input);
+  border: 1px solid var(--rule-strong);
+  background: var(--sheet);
   padding: var(--gap-2) var(--gap-4);
   font-weight: 600;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: var(--gap-2);
+  transition:
+    color 140ms ease,
+    background-color 140ms ease,
+    border-color 140ms ease;
+}
+
+button:not(:disabled):hover {
+  border-color: var(--stamp);
 }
 
 button:disabled {
-  opacity: 0.45;
+  color: var(--ink-3);
+  background: var(--paper);
+  border-color: var(--rule);
   cursor: not-allowed;
 }
 
 button.btn-primary {
-  background: var(--ink);
+  background: var(--stamp);
   color: var(--sheet);
-  border-color: var(--ink);
+  border-color: var(--stamp);
+}
+
+button.btn-primary:not(:disabled):hover {
+  background: var(--stamp-hover);
+  border-color: var(--stamp-hover);
+}
+
+button.btn-primary:disabled {
+  color: var(--stamp);
+  background: var(--stamp-soft);
+  border-color: var(--stamp-rule);
 }
 
 button.btn-secondary {
-  background: transparent;
+  background: var(--sheet);
   color: var(--ink);
-  border-color: var(--ink);
+  border-color: var(--rule-strong);
 }
 
 button.btn-danger {
-  background: transparent;
+  background: var(--stamp-soft);
   color: var(--stamp);
-  border-color: var(--stamp);
+  border-color: var(--stamp-rule);
 }
 
 button.btn-ghost {
   border-color: var(--rule);
   color: var(--ink-2);
-  background: var(--sheet);
+  background: transparent;
+}
+
+button.btn-ghost:not(:disabled):hover {
+  background: var(--stamp-soft);
+  color: var(--stamp);
 }
 
 button.btn-sm {
@@ -81,10 +113,18 @@ input,
 select,
 textarea {
   background: var(--sheet);
-  border: 1px solid var(--rule-strong);
+  border: 1px solid var(--rule);
   border-radius: var(--radius-input);
   padding: var(--gap-2) var(--gap-3);
   min-height: 44px;
+  caret-color: var(--stamp);
+  transition: border-color 140ms ease;
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: var(--ink-3);
+  opacity: 1;
 }
 
 input:focus-visible,
@@ -94,7 +134,13 @@ button:focus-visible,
 a:focus-visible,
 [tabindex]:focus-visible {
   outline: 2px solid var(--focus);
-  outline-offset: 2px;
+  outline-offset: 3px;
+}
+
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  border-color: var(--focus);
 }
 
 .mono {

@@ -42,6 +42,7 @@ export function KhataView({
     pendingPayoutPaise: number;
   } | null>(null);
   const [loading, setLoading] = useState(false);
+  const [ledgerLoadError, setLedgerLoadError] = useState(false);
 
   const [editing, setEditing] = useState(false);
   const [editHi, setEditHi] = useState('');
@@ -58,7 +59,11 @@ export function KhataView({
   const [newVpa, setNewVpa] = useState('');
 
   useEffect(() => {
-    if (selectedFarmerId) setActiveId(selectedFarmerId);
+    if (selectedFarmerId) {
+      setActiveId(selectedFarmerId);
+      setFromDate('');
+      setToDate('');
+    }
   }, [selectedFarmerId]);
 
   const filtered = useMemo(() => {
@@ -77,8 +82,10 @@ export function KhataView({
     if (!activeId) return;
     let cancelled = false;
     setLoading(true);
+    setLedgerData(null);
+    setLedgerLoadError(false);
     api
-      .getFarmerLedger(activeId, fromDate || undefined, toDate || undefined)
+      .getFarmerLedger(activeId)
       .then((res) => {
         if (!cancelled) {
           setLedgerData(res);
@@ -89,13 +96,54 @@ export function KhataView({
           setEditVpa(res.farmer.upiVpa);
         }
       })
+      .catch(() => {
+        if (!cancelled) setLedgerLoadError(true);
+      })
       .finally(() => {
         if (!cancelled) setLoading(false);
       });
     return () => {
       cancelled = true;
     };
-  }, [activeId, fromDate, toDate]);
+  }, [activeId]);
+
+  const availableDates = useMemo(
+    () =>
+      [...new Set(ledgerData?.entries.map((entry) => entry.mandiDate) ?? [])].sort((a, b) =>
+        b.localeCompare(a),
+      ),
+    [ledgerData],
+  );
+  const visibleEntries = useMemo(() => {
+    let runningBalance = 0;
+    return (
+      ledgerData?.entries
+        .filter(
+          (entry) =>
+            (!fromDate || entry.mandiDate >= fromDate) &&
+            (!toDate || entry.mandiDate <= toDate),
+        )
+        .map((entry) => {
+          runningBalance += entry.cr - entry.dr;
+          return { ...entry, balance: runningBalance };
+        }) ?? []
+    );
+  }, [ledgerData, fromDate, toDate]);
+  const combinedBalancePaise =
+    !fromDate && !toDate
+      ? ledgerData?.balancePaise ?? 0
+      : visibleEntries.length > 0
+        ? visibleEntries[visibleEntries.length - 1]!.balance
+        : 0;
+  const dateFormatter = useMemo(
+    () =>
+      new Intl.DateTimeFormat(settings.uiLang === 'hi' ? 'hi-IN' : 'en-IN', {
+        day: 'numeric',
+        month: 'short',
+        year: 'numeric',
+      }),
+    [settings.uiLang],
+  );
 
   async function handleSaveEdit(e: React.FormEvent) {
     e.preventDefault();
@@ -184,6 +232,8 @@ export function KhataView({
               className={`list-item-btn ${activeId === f.id ? 'active' : ''}`}
               onClick={() => {
                 setActiveId(f.id);
+                setFromDate('');
+                setToDate('');
                 setEditing(false);
                 navigate({ name: 'khata', farmerId: f.id });
               }}
@@ -201,7 +251,9 @@ export function KhataView({
 
       <section className="panel" aria-label={dict.khata.title}>
         {!ledgerData ? (
-          <p className="text-muted">{loading ? '…' : dict.khata.selectFarmerPrompt}</p>
+          <p className="text-muted">
+            {loading ? '…' : ledgerLoadError ? dict.khata.ledgerLoadError : dict.khata.selectFarmerPrompt}
+          </p>
         ) : (
           <>
             <div className="panel-header">
@@ -239,18 +291,62 @@ export function KhataView({
               </form>
             )}
 
-            <div className="no-print" style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--gap-2)', marginBottom: 'var(--gap-3)', alignItems: 'flex-end' }}>
-              <label>
-                <div className="label-en">{dict.khata.from}</div>
-                <input type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} />
-              </label>
-              <label>
-                <div className="label-en">{dict.khata.to}</div>
-                <input type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} />
-              </label>
-              <div style={{ marginLeft: 'auto', textAlign: 'right' }}>
-                <div className="label-en">{dict.khata.ledgerBalance}</div>
-                <strong className="mono">{formatINR(ledgerData.balancePaise)}</strong>
+            <div className="no-print khata-date-controls">
+              <div className="khata-date-filter">
+                {availableDates.length > 0 && (
+                  <>
+                    <div className="label-en">{dict.khata.recordDates}</div>
+                    <div className="khata-date-list" role="group" aria-label={dict.khata.recordDates}>
+                      <button
+                        type="button"
+                        className={`btn-ghost btn-sm khata-date-btn ${!fromDate && !toDate ? 'active' : ''}`}
+                        aria-pressed={!fromDate && !toDate}
+                        onClick={() => {
+                          setFromDate('');
+                          setToDate('');
+                        }}
+                      >
+                        {dict.khata.allDates}
+                      </button>
+                      {availableDates.map((date) => (
+                        <button
+                          key={date}
+                          type="button"
+                          className={`btn-ghost btn-sm khata-date-btn ${fromDate === date && toDate === date ? 'active' : ''}`}
+                          aria-pressed={fromDate === date && toDate === date}
+                          onClick={() => {
+                            setFromDate(date);
+                            setToDate(date);
+                          }}
+                        >
+                          {dateFormatter.format(new Date(`${date}T00:00:00`))}
+                        </button>
+                      ))}
+                    </div>
+                  </>
+                )}
+                <div className="khata-date-range">
+                  <label>
+                    <span className="label-en">{dict.khata.from}</span>
+                    <input
+                      type="date"
+                      value={fromDate}
+                      onChange={(e) => setFromDate(e.target.value)}
+                    />
+                  </label>
+                  <label>
+                    <span className="label-en">{dict.khata.to}</span>
+                    <input
+                      type="date"
+                      value={toDate}
+                      onChange={(e) => setToDate(e.target.value)}
+                    />
+                  </label>
+                </div>
+              </div>
+              <div className="khata-date-total">
+                <div className="label-en">{dict.khata.combinedValue}</div>
+                <strong className="mono">{formatINR(combinedBalancePaise)}</strong>
                 {ledgerData.pendingPayoutPaise > 0 && (
                   <div className="label-en text-warn">
                     {dict.khata.pendingPayout}: {formatINR(ledgerData.pendingPayoutPaise)}
@@ -259,7 +355,7 @@ export function KhataView({
               </div>
             </div>
 
-            {ledgerData.entries.length === 0 ? (
+            {visibleEntries.length === 0 ? (
               <p className="text-muted">{dict.khata.noEntries}</p>
             ) : (
               <table className="ruled-table">
@@ -274,7 +370,7 @@ export function KhataView({
                   </tr>
                 </thead>
                 <tbody>
-                  {ledgerData.entries.map((e) => (
+                  {visibleEntries.map((e) => (
                     <tr key={e.id}>
                       <td className="mono">{e.mandiDate}</td>
                       <td className="mono">

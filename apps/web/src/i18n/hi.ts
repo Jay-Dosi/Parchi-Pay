@@ -28,7 +28,6 @@ export interface Dict {
     clear: string;
     understood: string;
     notUnderstood: string;
-    aiNotSet: string;
     aiAsk: string;
     aiNotice: string;
     aiUnavailable: string;
@@ -84,6 +83,18 @@ export interface Dict {
     srcRateCard: string;
     srcManual: string;
     srcAi: string;
+    recipientTitle: string;
+    defaultRecipient: string;
+    addRecipient: string;
+    recipientName: string;
+    recipientAmount: string;
+    recipientChannel: string;
+    recipientDestination: string;
+    recipientTotal: string;
+    recipientAllocationExceeded: string;
+    recipientFieldsRequired: string;
+    upiDestinationPh: string;
+    bankDestinationPh: string;
   };
   slip: {
     duplicate: string;
@@ -125,7 +136,10 @@ export interface Dict {
     noVpa: string;
     from: string;
     to: string;
-    ledgerBalance: string;
+    recordDates: string;
+    allDates: string;
+    combinedValue: string;
+    ledgerLoadError: string;
     pendingPayout: string;
     noEntries: string;
     colDate: string;
@@ -157,10 +171,22 @@ export interface Dict {
     basisPercent: string;
     basisBag: string;
     basisFlat: string;
+    basisBagWeight: string;
+    basisWeightPercent: string;
+    basisFlatWeight: string;
     bearerFarmer: string;
     bearerBuyer: string;
     lockedPrefix: string;
     overridesTitle: string;
+    customTitle: string;
+    customName: string;
+    customBasis: string;
+    customRate: string;
+    customBearer: string;
+    customAdd: string;
+    customMic: string;
+    customListening: string;
+    customVoiceHint: string;
     commodity: string;
     head: string;
     rateLabel: string;
@@ -263,7 +289,6 @@ export const HI_DICT: Dict = {
     clear: 'साफ़ करो',
     understood: 'समझा गया',
     notUnderstood: 'समझ नहीं आया',
-    aiNotSet: 'AI assist: key not set',
     aiAsk: 'AI से पूछो',
     aiNotice: 'यह टेक्स्ट बाहर भेजा जाएगा',
     aiUnavailable: 'AI सहायता उपलब्ध नहीं',
@@ -319,6 +344,18 @@ export const HI_DICT: Dict = {
     srcRateCard: 'दर-पत्र से',
     srcManual: 'हाथ से',
     srcAi: 'AI से (जाँच करें)',
+    recipientTitle: 'भुगतान प्राप्तकर्ता',
+    defaultRecipient: 'किसान',
+    addRecipient: '+ प्राप्तकर्ता जोड़ें',
+    recipientName: 'नाम',
+    recipientAmount: 'राशि (₹)',
+    recipientChannel: 'माध्यम',
+    recipientDestination: 'UPI ID / बैंक विवरण',
+    recipientTotal: 'प्राप्तकर्ताओं का कुल',
+    recipientAllocationExceeded: 'प्राप्तकर्ता की कुल राशि देय से अधिक नहीं हो सकती।',
+    recipientFieldsRequired: 'हर प्राप्तकर्ता का नाम, राशि और भुगतान विवरण भरें।',
+    upiDestinationPh: 'name@upi',
+    bankDestinationPh: 'खाता नंबर / IFSC',
   },
   slip: {
     duplicate: 'DUPLICATE / प्रतिलिपि',
@@ -360,9 +397,12 @@ export const HI_DICT: Dict = {
     noVpa: 'UPI VPA नहीं',
     from: 'से',
     to: 'तक',
-    ledgerBalance: 'खाता बाकी (जमा - नामे)',
+    recordDates: 'हिसाब की तारीखें',
+    allDates: 'सभी तारीखें',
+    combinedValue: 'कुल जोड़ (जमा - नामे)',
+    ledgerLoadError: 'खाता लोड नहीं हो सका।',
     pendingPayout: 'लंबित भुगतान',
-    noEntries: 'इस अवधि में कोई प्रविष्टि नहीं।',
+    noEntries: 'खाते में कोई प्रविष्टि नहीं।',
     colDate: 'दिनांक',
     colSlip: 'पर्ची',
     colMemo: 'विवरण',
@@ -392,10 +432,22 @@ export const HI_DICT: Dict = {
     basisPercent: 'कुल रकम का %',
     basisBag: 'प्रति बोरी (₹/बोरी)',
     basisFlat: 'निश्चित राशि (₹)',
+    basisBagWeight: 'प्रति बोरी (ग्राम/बोरी)',
+    basisWeightPercent: 'वजन का प्रतिशत (%)',
+    basisFlatWeight: 'निश्चित वजन (ग्राम)',
     bearerFarmer: 'किसान',
     bearerBuyer: 'व्यापारी',
     lockedPrefix: 'लॉक:',
     overridesTitle: 'फसल-वार विशेष दर',
+    customTitle: 'नई कटौती / शुल्क जोड़ें',
+    customName: 'कटौती / शुल्क का नाम',
+    customBasis: 'आधार',
+    customRate: 'दर',
+    customBearer: 'किस पर',
+    customAdd: 'नई लाइन जोड़ें',
+    customMic: 'बोलें',
+    customListening: 'सुन रहा है…',
+    customVoiceHint: 'उदाहरण: स्थानीय उपकर दो प्रतिशत किसान',
     commodity: 'फसल',
     head: 'मद',
     rateLabel: 'दर (₹ या %)',

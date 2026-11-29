@@ -4,6 +4,7 @@ import {
   computeSettlement,
   postLedger,
   type DeductionOverrideInput,
+  type PayoutRecipientInput,
   type Settlement,
 } from '@parchi/core';
 import { formatSlipDateCode, getIstDate } from '../config.js';
@@ -21,6 +22,7 @@ export interface ConfirmSettlementInput {
   overrides: Record<string, DeductionOverrideInput>;
   cashAtSettlementPaise?: number;
   rawUtterance: string;
+  payoutRecipients?: PayoutRecipientInput[];
   supersedes?: string;
   expectedPayablePaise: number;
   mandiDateOverride?: string;
@@ -59,48 +61,88 @@ export function confirmSettlement(db: Database.Database, input: ConfirmSettlemen
     const slipNo = `PP-${formatSlipDateCode(mandiDate)}-${String(counterRow.last).padStart(3, '0')}`;
     const settlementId = ulid();
 
-    const chunkIds: string[] = [];
-    const computed = computeSettlement(
-      {
-        farmerId: input.farmerId,
-        commodity: input.commodity,
-        grams: input.grams,
-        bhavPaisePerQuintal: input.bhavPaisePerQuintal,
-        ...(input.bags !== undefined ? { bags: input.bags } : {}),
-        cashAdvancesPaise: input.cashAdvancesPaise,
-        overrides: input.overrides,
-        cashAtSettlementPaise: input.cashAtSettlementPaise ?? 0,
-      },
+    const settlementInputs = {
+      farmerId: input.farmerId,
+      commodity: input.commodity,
+      grams: input.grams,
+      bhavPaisePerQuintal: input.bhavPaisePerQuintal,
+      ...(input.bags !== undefined ? { bags: input.bags } : {}),
+      cashAdvancesPaise: input.cashAdvancesPaise,
+      overrides: input.overrides,
+      cashAtSettlementPaise: input.cashAtSettlementPaise ?? 0,
+    };
+    const computeOptions = {
+      id: settlementId,
+      slipNo,
+      createdAt,
+      mandiDate,
+      rawUtterance: input.rawUtterance,
+      upiCapPaise: settings.upiCapPaise,
+      upiSplit: settings.upiSplit,
+      farmerVpa: farmer.upiVpa || undefined,
+      farmerName: farmer.nameEn || farmer.nameHi,
+      chunkIdGenerator: () => ulid(),
+    };
+    const baseSettlement = computeSettlement(
+      settlementInputs,
       rateCard,
       settings.profile,
-      {
-        id: settlementId,
-        slipNo,
-        createdAt,
-        mandiDate,
-        rawUtterance: input.rawUtterance,
-        upiCapPaise: settings.upiCapPaise,
-        upiSplit: settings.upiSplit,
-        farmerVpa: farmer.upiVpa || undefined,
-        farmerName: farmer.nameEn || farmer.nameHi,
-        chunkIdGenerator: () => {
-          const cid = ulid();
-          chunkIds.push(cid);
-          return cid;
-        },
-      },
+      computeOptions,
     );
 
-    if (computed.flags?.some((f) => f.startsWith('bag_count_needed:'))) {
+    if (baseSettlement.flags?.some((f) => f.startsWith('bag_count_needed:'))) {
       throw new ApiError(400, 'bag_count_needed', 'Bag ginti chahiye', {
-        flags: computed.flags,
+        flags: baseSettlement.flags,
       });
     }
 
-    if (computed.lines.payable !== input.expectedPayablePaise) {
+    if (baseSettlement.lines.payable !== input.expectedPayablePaise) {
       throw new ApiError(409, 'payable_mismatch', 'Server computed payable differs from client expectedPayablePaise', {
         expectedPayablePaise: input.expectedPayablePaise,
-        computedPayablePaise: computed.lines.payable,
+        computedPayablePaise: baseSettlement.lines.payable,
+      });
+    }
+
+    let computed = baseSettlement;
+    if (input.payoutRecipients) {
+      const recipientsTotal = input.payoutRecipients.reduce(
+        (sum, recipient) => sum + recipient.amountPaise,
+        0,
+      );
+      if (recipientsTotal !== baseSettlement.lines.payable) {
+        throw new ApiError(
+          400,
+          'payout_recipients_mismatch',
+          'Recipient amounts must equal the settlement payable',
+          {
+            recipientTotalPaise: recipientsTotal,
+            payablePaise: baseSettlement.lines.payable,
+          },
+        );
+      }
+      const cashAtSettlementPaise = input.cashAtSettlementPaise ?? 0;
+      if (cashAtSettlementPaise > baseSettlement.lines.payable) {
+        throw new ApiError(
+          400,
+          'cash_at_settlement_exceeds_payable',
+          'Cash at settlement cannot exceed the payable',
+        );
+      }
+      let counterCashRemaining = cashAtSettlementPaise;
+      for (const recipient of input.payoutRecipients) {
+        const counterCash = Math.min(counterCashRemaining, recipient.amountPaise);
+        counterCashRemaining -= counterCash;
+        if (recipient.amountPaise > counterCash && recipient.channel !== 'cash' && !recipient.destination) {
+          throw new ApiError(
+            400,
+            'payout_recipient_destination_required',
+            'Each bank or UPI recipient needs a destination',
+          );
+        }
+      }
+      computed = computeSettlement(settlementInputs, rateCard, settings.profile, {
+        ...computeOptions,
+        payoutRecipients: input.payoutRecipients,
       });
     }
 

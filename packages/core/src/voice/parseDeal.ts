@@ -561,13 +561,18 @@ export function parseDeal(rawText: string, ctx: ParseContext): ParsedDeal {
       markSeg(sIdx + 1, headKey);
       let conf: Confidence = seg.confidence === 'fuzzy' || next1.confidence === 'fuzzy' ? 'fuzzy' : 'exact';
       let basis: DeductionBasis = cardHead?.basis ?? 'per_quintal';
-      let rate = basis === 'percent_of_gross' ? Math.round(next1.numberValue! * 100) : rupeesToPaise(next1.numberValue!);
+      let rate =
+        basis === 'percent_of_gross' || basis === 'percent_of_weight'
+          ? Math.round(next1.numberValue! * 100)
+          : basis === 'per_bag_weight' || basis === 'flat_weight'
+            ? Math.round(next1.numberValue!)
+            : rupeesToPaise(next1.numberValue!);
 
       let cursor = sIdx + 2;
       while (cursor < segments.length && !consumedSegs.has(cursor)) {
         const t = segments[cursor]!;
         if (t.kind === 'keyword' && t.keyword === 'percent') {
-          basis = 'percent_of_gross';
+          basis = basis === 'percent_of_weight' ? 'percent_of_weight' : 'percent_of_gross';
           rate = Math.round(next1.numberValue! * 100);
           if (t.confidence === 'fuzzy') conf = 'fuzzy';
           markSeg(cursor, headKey);

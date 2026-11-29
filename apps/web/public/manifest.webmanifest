@@ -4,8 +4,8 @@
   "description": "Voice-first mandi settlement slip for the arhtiya",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#F3EEE3",
-  "theme_color": "#F3EEE3",
+  "background_color": "#F2EDE3",
+  "theme_color": "#F2EDE3",
   "icons": [
     {
       "src": "/favicon.svg",
